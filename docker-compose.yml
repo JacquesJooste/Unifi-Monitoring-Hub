@@ -11,16 +11,22 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hub}"]
+      # -h 127.0.0.1 checks over TCP. While Postgres initialises on first start it only
+      # listens on its local socket, so a socket check reports "ready" too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
-      retries: 10
+      start_period: 30s
+      retries: 20
 
   hub:
     build: ./backend
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hub}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-hub}
+      # Built into a URL inside the app, so passwords with @ / # % etc. are safe.
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-hub}
+      POSTGRES_DB: ${POSTGRES_DB:-hub}
     ports:
       - "${HUB_PORT:-8000}:8000"
     depends_on:

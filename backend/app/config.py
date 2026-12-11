@@ -6,7 +6,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "sqlite:///./hub.db"
+    # Either a full SQLAlchemy URL, or leave empty and set the POSTGRES_* values below
+    # (preferred: passwords with special characters such as @ / # % need no escaping).
+    database_url: str = ""
+    postgres_host: str = ""
+    postgres_port: int = 5432
+    postgres_user: str = "hub"
+    postgres_password: str = ""
+    postgres_db: str = "hub"
+    db_connect_attempts: int = 30
     # Used to encrypt stored UniFi API keys. Generate with:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     hub_secret_key: str = ""

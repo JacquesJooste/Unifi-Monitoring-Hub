@@ -64,6 +64,7 @@ def map_payload(payload: dict, *, site_hint: str | None = None, host_hint: str |
     conditions = alarm.get("conditions") or []
     cond0 = (conditions[0] or {}).get("condition", {}) if conditions and isinstance(conditions[0], dict) else {}
 
+    params = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
     name = _first(alarm.get("name"), payload.get("name"), payload.get("title"), payload.get("key"))
     key = _first(trigger.get("key"), cond0.get("source"), payload.get("key"), payload.get("event"), payload.get("type"))
     mac = _first(
@@ -74,15 +75,17 @@ def map_payload(payload: dict, *, site_hint: str | None = None, host_hint: str |
         payload.get("sw"),
         payload.get("ap"),
         payload.get("gw"),
+        params.get("UNIFIdeviceMac"),
     )
     message = _first(payload.get("msg"), payload.get("message"), alarm.get("description"), payload.get("text"))
-    event_time = parse_ts(_first(trigger.get("timestamp"), payload.get("timestamp"), payload.get("datetime"), payload.get("time")))
+    event_time = parse_ts(_first(trigger.get("timestamp"), payload.get("timestamp"), payload.get("datetime"), payload.get("time"), params.get("UNIFIutcTime")))
     device_name = _first(
         trigger.get("deviceName"),
         payload.get("device_name"),
         payload.get("sw_name"),
         payload.get("ap_name"),
         payload.get("gw_name"),
+        params.get("UNIFIdeviceName"),
     )
 
     if alarm.get("eventPath", "").startswith("/protect") or "protect" in str(alarm.get("eventLocalLink", "")):

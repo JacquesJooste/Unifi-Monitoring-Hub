@@ -25,6 +25,7 @@
   input,select,textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
   button.btn { background:var(--accent); color:white; border:0; border-radius:6px; padding:8px 14px; cursor:pointer; font:inherit; }
   button.btn.secondary { background:var(--line); } button.btn:disabled { opacity:.5; cursor:default; }
+  label.btn { background:var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .muted { color:var(--muted); } .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:var(--line); }
   .sev-critical { background:var(--crit); } .sev-warning { background:var(--warn); color:#111; } .sev-info { background:var(--info); }
@@ -36,6 +37,20 @@
   .chat-messages { max-height:400px; overflow-y:auto; }
   .chat-message { border-bottom:1px solid var(--line); padding:8px 0; overflow-wrap:anywhere; }
   .chat-message p { margin:4px 0; }
+  .alarm-details { margin-top:8px; overflow-wrap:anywhere; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .case-block { margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:6px; }
+  .case-block input, .case-block textarea { width:100%; margin-bottom:8px; }
+  .case-block img, #case-print img { max-width:100%; max-height:500px; }
+  #case-print { display:none; }
+  @media print {
+    body { background:white; color:black; }
+    header, main > section, #case-editor { display:none !important; }
+    main { padding:0; max-width:none; }
+    main > section#cases, #case-print { display:block !important; }
+    #case-print article { break-inside:avoid; border-bottom:1px solid #ccc; padding:8px 0; }
+    #case-print pre { font:inherit; }
+  }
 </style>
 </head>
 <body>
@@ -45,6 +60,7 @@
     <button data-tab="overview" class="active">Overview</button>
     <button data-tab="alarms">Live alarms</button>
     <button data-tab="ai">AI assistant</button>
+    <button data-tab="cases">Case Builder</button>
     <button data-tab="dashboards">Dashboards</button>
     <button data-tab="setup">Setup</button>
   </nav>
@@ -58,7 +74,7 @@
 
   <section id="alarms">
     <div class="row"><span class="pill" id="live-state">connecting…</span><span class="muted">New alarms appear as UniFi sends them.</span></div>
-    <div class="card"><table><thead><tr><th>Received</th><th>Severity</th><th>Alarm</th><th>Device</th><th>Site</th><th>Message</th></tr></thead><tbody id="alarm-rows"></tbody></table></div>
+    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Received</th><th>Severity</th><th>Alarm</th><th>Device</th><th>Site</th><th>Message and details</th></tr></thead><tbody id="alarm-rows"></tbody></table></div>
   </section>
 
   <section id="ai">
@@ -73,7 +89,7 @@
       </div>
       <div id="ai-status" class="muted"></div>
     </div>
-    <div class="card md" id="ai-output" style="margin-top:16px"></div>
+    <div class="card" style="margin-top:16px"><div class="md" id="ai-output"></div><button class="btn secondary" id="case-add-run" type="button" disabled>+ Add summary to case</button></div>
     <div class="card" style="margin-top:16px">
       <div class="row"><h2 style="margin:0">Discuss findings</h2><button class="btn secondary" id="chat-reset" type="button">New conversation</button></div>
       <p class="muted" id="chat-context">Ask a question using the selections above, or run/view a summary to discuss it. Conversations last until the page is reloaded.</p>
@@ -85,6 +101,24 @@
     </div>
     <h2 style="margin-top:24px">Recent runs</h2>
     <div class="card"><table><thead><tr><th>#</th><th>When</th><th>Site</th><th>Provider</th><th>Status</th><th></th></tr></thead><tbody id="run-rows"></tbody></table></div>
+  </section>
+
+  <section id="cases">
+    <div id="case-editor">
+      <div class="row"><h2 style="margin:0">Case Builder</h2><select id="case-select" aria-label="Active case"></select><button class="btn secondary" id="case-new" type="button">New case</button></div>
+      <p class="muted">Cases are shared with anyone who can access this hub. Evidence is captured as a snapshot; review sensitive information before sharing or printing.</p>
+      <div id="case-fields" hidden>
+        <div class="card">
+          <div class="row"><label for="case-title">Header</label><input id="case-title" maxlength="200" style="flex:1" required></div>
+          <div class="row"><label for="case-labels">Labels</label><input id="case-labels" maxlength="1000" style="flex:1" placeholder="e.g. ISP, investigation"></div>
+          <div class="row"><button class="btn" id="case-save" type="button">Save case</button><button class="btn secondary" id="case-print-button" type="button">Print / save PDF</button><button class="btn secondary" id="case-add-text" type="button">+ Text block</button><label class="btn"><span>+ Image</span> <input id="case-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label></div>
+          <p class="muted">Text blocks can be used for comments. Set a group on each item to organize the report. Images are stored with the case; maximum 2 MB per image.</p>
+          <div id="case-blocks"></div>
+        </div>
+      </div>
+      <p id="case-status" aria-live="polite"></p>
+    </div>
+    <div id="case-print"></div>
   </section>
 
   <section id="dashboards">
@@ -152,7 +186,7 @@ async function loadOverview() {
       <div class="kv"><span>Devices</span><span>${esc(l.total_devices ?? "–")}</span><span>Offline</span><span>${esc(l.offline_devices ?? "–")}</span>
       <span>Clients (Wi-Fi / wired / guest)</span><span>${esc(l.wifi_clients ?? "–")} / ${esc(l.wired_clients ?? "–")} / ${esc(l.guest_clients ?? "–")}</span>
       <span>WAN uptime</span><span>${l.wan_uptime_pct != null ? esc(l.wan_uptime_pct) + "%" : "–"}</span><span>ISP</span><span>${esc(l.isp_name || "–")}</span>
-      <span>Last poll</span><span>${fmt(l.ts)}</span></div></div>`;
+      <span>Last poll</span><span>${fmt(l.ts)}</span></div><button class="btn secondary case-site" type="button" data-id="${esc(x.id)}" style="margin-top:12px">+ Add to case</button></div>`;
   }).join("") : `<div class="card muted">No monitored sites yet. Add an account and tick sites under Setup.</div>`;
   const opts = SITES.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.monitored ? "" : " (not monitored)"}</option>`).join("");
   const selectedSite = $("#ai-site").value;
@@ -162,7 +196,9 @@ async function loadOverview() {
 
 function alarmRow(a) {
   return `<tr><td>${fmt(a.received_at)}</td><td><span class="pill sev-${esc(a.severity)}">${esc(a.severity)}</span></td>
-    <td>${esc(a.alarm_name || a.event_key)}</td><td>${esc(a.device_name || a.device_mac || "")}</td><td>${esc(a.site_id || "")}</td><td>${esc(a.message || "")}</td></tr>`;
+    <td>${esc(a.alarm_name || a.event_key)}</td><td>${esc(a.device_name || a.device_mac || "")}</td><td>${esc(a.site_id || "")}</td><td>${esc(a.message || "")}
+    <details class="alarm-details" data-id="${a.id}"><summary>Details and comments</summary><div class="alarm-detail-content">Loading…</div></details>
+    <button class="btn secondary case-alarm" data-id="${a.id}" type="button">+ Add to case</button></td></tr>`;
 }
 async function loadAlarms() {
   const rows = await api("/api/alarms?limit=200");
@@ -201,6 +237,8 @@ async function loadRuns() {
     <td>${esc(r.provider)} ${esc(r.model || "")}</td><td>${esc(r.status)}</td><td><button class="btn secondary" onclick="showRun(${r.id})">View</button></td></tr>`).join("");
 }
 function displayRun(r) {
+  currentRun = r.status === "succeeded" ? r : null;
+  $("#case-add-run").disabled = !currentRun;
   $("#ai-output").innerHTML = r.error ? `<p class="err">${esc(r.error)}</p>` : md(r.output) +
     (r.tool_calls?.length ? `<p class="muted">Tools used: ${r.tool_calls.map((c) => esc(c.name)).join(", ")}</p>` : "");
   if (r.status === "succeeded") resetChat(r);
@@ -213,7 +251,7 @@ async function showRun(id) {
   }
   catch (e) { $("#ai-status").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
-let aiBusy = false, chatContext = null, chatHistory = [];
+let aiBusy = false, chatContext = null, chatHistory = [], currentRun = null;
 function setAiBusy(busy) {
   aiBusy = busy;
   ["#ai-run", "#chat-send", "#chat-reset", "#chat-input"].forEach((selector) => $(selector).disabled = busy);
@@ -282,6 +320,213 @@ $("#ai-run").onclick = async () => {
   finally { setAiBusy(false); }
 };
 
+let activeCase = null, caseDirty = false, caseBusy = false;
+function caseStatus(message, error = false) {
+  $("#case-status").textContent = message;
+  $("#case-status").className = error ? "err" : "muted";
+}
+async function loadCases() {
+  const cases = await api("/api/cases");
+  $("#case-select").innerHTML = `<option value="">Select a case</option>` +
+    cases.map((c) => `<option value="${c.id}">${esc(c.title)}</option>`).join("");
+  $("#case-select").value = activeCase ? String(activeCase.id) : "";
+}
+function collectCase() {
+  if (!activeCase) return;
+  activeCase.title = $("#case-title").value;
+  activeCase.labels = $("#case-labels").value;
+  document.querySelectorAll(".case-block").forEach((el, i) => {
+    const block = activeCase.blocks[i];
+    block.title = el.querySelector(".block-title").value;
+    block.group = el.querySelector(".block-group").value;
+    const content = el.querySelector(".block-content");
+    if (content) block.content = content.value;
+  });
+}
+function safeImage(src) {
+  return /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(src);
+}
+function renderCase() {
+  $("#case-fields").hidden = !activeCase;
+  if (!activeCase) return;
+  $("#case-title").value = activeCase.title;
+  $("#case-labels").value = activeCase.labels;
+  $("#case-blocks").innerHTML = activeCase.blocks.map((b, i) => `<div class="case-block">
+    <div class="row"><strong>${esc(b.kind === "evidence" ? "Evidence" : b.kind === "image" ? "Image" : "Text")}</strong>
+      <button class="btn secondary block-up" type="button" data-index="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="btn secondary block-down" type="button" data-index="${i}" ${i === activeCase.blocks.length - 1 ? "disabled" : ""}>↓</button>
+      <button class="btn secondary block-remove" type="button" data-index="${i}">Remove</button></div>
+    <input class="block-title" aria-label="Block heading" placeholder="Heading" maxlength="300" value="${esc(b.title)}">
+    <input class="block-group" aria-label="Group" placeholder="Group, e.g. site or device" maxlength="300" value="${esc(b.group)}">
+    ${b.kind === "image" ? (safeImage(b.content) ? `<img alt="${esc(b.title)}" src="${esc(b.content)}">` : `<p class="err">Invalid image data</p>`)
+      : `<textarea class="block-content" aria-label="Block content" rows="6">${esc(b.content)}</textarea>`}</div>`).join("");
+}
+function reportEvidence(content) {
+  let value;
+  try { value = JSON.parse(content); }
+  catch { return content; }
+  function lines(item, indent = "") {
+    if (item === null || typeof item !== "object") return [indent + String(item)];
+    return Object.entries(item).flatMap(([key, val]) => {
+      const label = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+      if (val !== null && typeof val === "object") return [indent + label + ":", ...lines(val, indent + "  ")];
+      return [indent + label + ": " + String(val)];
+    });
+  }
+  return lines(value).join("\n");
+}
+function renderCasePrint() {
+  const groups = new Map();
+  for (const b of activeCase.blocks) {
+    const group = b.group.trim() || "General";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(b);
+  }
+  $("#case-print").innerHTML = `<h1>${esc(activeCase.title)}</h1><p>${esc(activeCase.labels)}</p>` +
+    Array.from(groups, ([group, blocks]) => `<h2>${esc(group)}</h2>` + blocks.map((b) =>
+      `<article><h3>${esc(b.title)}</h3>${b.kind === "image"
+        ? (safeImage(b.content) ? `<img alt="${esc(b.title)}" src="${esc(b.content)}">` : `<p>Invalid image data</p>`)
+        : `<pre>${esc(b.kind === "evidence" ? reportEvidence(b.content) : b.content)}</pre>`}</article>`).join("")).join("");
+}
+async function saveCase() {
+  if (!activeCase) throw new Error("Select or create a case first.");
+  if (caseBusy) throw new Error("A case save is already in progress.");
+  collectCase();
+  if (!activeCase.title.trim()) throw new Error("A case header is required.");
+  caseBusy = true;
+  $("#case-fields").inert = true;
+  $("#case-select").disabled = true;
+  $("#case-new").disabled = true;
+  try {
+    activeCase = await api("/api/cases/" + activeCase.id, {method: "PUT", body: JSON.stringify(activeCase)});
+    caseDirty = false;
+    await loadCases();
+    caseStatus("Case saved.");
+  } finally {
+    caseBusy = false;
+    $("#case-fields").inert = false;
+    $("#case-select").disabled = false;
+    $("#case-new").disabled = false;
+  }
+}
+async function addEvidence(title, group, data) {
+  if (!activeCase) { alert("Create or select a case in Case Builder first."); return; }
+  if (caseBusy) { alert("A case save is already in progress. Try again when it finishes."); return; }
+  try {
+    collectCase();
+    activeCase.blocks.push({kind: "evidence", title, group: group || "", content: JSON.stringify(data, null, 2)});
+    caseDirty = true;
+    renderCase();
+    await saveCase();
+  } catch (e) { caseStatus(e.message, true); alert("Could not save evidence: " + e.message); }
+}
+$("#case-select").onchange = async (e) => {
+  if (caseDirty && !confirm("Discard unsaved case changes?")) { e.target.value = activeCase ? activeCase.id : ""; return; }
+  try {
+    activeCase = e.target.value ? await api("/api/cases/" + e.target.value) : null;
+    caseDirty = false; caseStatus(""); renderCase();
+  } catch (err) { e.target.value = activeCase ? activeCase.id : ""; caseStatus(err.message, true); }
+};
+$("#case-new").onclick = async () => {
+  if (caseDirty && !confirm("Discard unsaved case changes?")) return;
+  try {
+    activeCase = await api("/api/cases", {method:"POST", body:JSON.stringify({title:"New investigation", labels:"", blocks:[]})});
+    caseDirty = false; await loadCases(); renderCase(); caseStatus("Case created. Edit its header and save.");
+  } catch (e) { caseStatus(e.message, true); }
+};
+$("#case-fields").addEventListener("input", () => { caseDirty = true; caseStatus("Unsaved changes."); });
+$("#case-save").onclick = async () => { try { await saveCase(); } catch (e) { caseStatus(e.message, true); } };
+$("#case-print-button").onclick = async () => {
+  try { await saveCase(); renderCasePrint(); window.print(); } catch (e) { caseStatus(e.message, true); }
+};
+$("#case-add-text").onclick = () => {
+  collectCase(); activeCase.blocks.push({kind:"text", title:"Notes", group:"", content:""});
+  caseDirty = true; renderCase(); caseStatus("Unsaved changes.");
+};
+$("#case-image").onchange = (event) => {
+  const file = event.target.files[0]; event.target.value = "";
+  if (!file) return;
+  if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+    caseStatus("Choose a PNG, JPEG, GIF or WebP image no larger than 2 MB.", true); return;
+  }
+  const caseId = activeCase.id, reader = new FileReader();
+  reader.onload = () => {
+    if (!activeCase || activeCase.id !== caseId) { caseStatus("Image not added: active case changed.", true); return; }
+    collectCase(); activeCase.blocks.push({kind:"image", title:file.name, group:"", content:reader.result});
+    caseDirty = true; renderCase(); caseStatus("Unsaved changes.");
+  };
+  reader.onerror = () => caseStatus("Could not read the image.", true);
+  reader.readAsDataURL(file);
+};
+$("#case-blocks").onclick = (event) => {
+  const button = event.target.closest("button"); if (!button) return;
+  collectCase();
+  const i = Number(button.dataset.index), blocks = activeCase.blocks;
+  if (button.classList.contains("block-remove")) blocks.splice(i, 1);
+  else if (button.classList.contains("block-up") && i > 0) [blocks[i - 1], blocks[i]] = [blocks[i], blocks[i - 1]];
+  else if (button.classList.contains("block-down") && i < blocks.length - 1) [blocks[i + 1], blocks[i]] = [blocks[i], blocks[i + 1]];
+  caseDirty = true; renderCase(); caseStatus("Unsaved changes.");
+};
+window.addEventListener("beforeunload", (event) => { if (caseDirty) { event.preventDefault(); event.returnValue = ""; } });
+$("#site-cards").onclick = async (event) => {
+  const button = event.target.closest(".case-site"); if (!button) return;
+  const site = SITES.find((s) => s.id === button.dataset.id);
+  if (!site) return;
+  if (!activeCase) { alert("Create or select a case in Case Builder first."); return; }
+  const caseId = activeCase.id;
+  button.disabled = true;
+  try {
+    const devices = await api("/api/devices?site_id=" + encodeURIComponent(site.id));
+    if (!activeCase || activeCase.id !== caseId) throw new Error("Active case changed; add the site again.");
+    await addEvidence("Site overview: " + site.name, site.name, {site, devices});
+  } catch (e) { alert("Could not load site devices: " + e.message); }
+  finally { button.disabled = false; }
+};
+$("#case-add-run").onclick = () => {
+  if (currentRun) addEvidence("AI summary #" + currentRun.id, currentRun.site_id || "AI assessments", currentRun);
+};
+async function showAlarmDetails(details) {
+  const id = details.dataset.id, target = details.querySelector(".alarm-detail-content");
+  try {
+    const [alarm, comments] = await Promise.all([api("/api/alarms/" + id), api("/api/alarms/" + id + "/comments")]);
+    const params = alarm.raw?.parameters;
+    const entries = params && typeof params === "object" && !Array.isArray(params) ? Object.entries(params) : [];
+    target.innerHTML = (entries.length ? `<h3>Event details</h3><div class="kv">${entries.map(([key, value]) =>
+      `<span>${esc(key.replace(/^UNIFI/, "").replace(/([a-z])([A-Z])/g, "$1 $2"))}</span><span>${esc(typeof value === "object" ? JSON.stringify(value) : value)}</span>`).join("")}</div>` : "") +
+      `<details><summary>Full webhook content</summary><pre>${esc(JSON.stringify(alarm.raw, null, 2))}</pre></details><h3>Local comments</h3>
+      <div>${comments.map((c) => `<p><span class="muted">${esc(fmt(c.created_at))}</span><br>${esc(c.text)}</p>`).join("") || `<p class="muted">No comments yet.</p>`}</div>
+      <form class="alarm-comment"><textarea aria-label="Comment" maxlength="10000" required></textarea><button class="btn secondary" type="submit">Add comment</button></form><div class="comment-status err" aria-live="polite"></div>`;
+  } catch (e) { target.textContent = "Could not load alarm details: " + e.message; }
+}
+$("#alarm-rows").addEventListener("toggle", (event) => {
+  if (event.target.matches("details.alarm-details") && event.target.open) showAlarmDetails(event.target);
+}, true);
+$("#alarm-rows").addEventListener("submit", async (event) => {
+  if (!event.target.matches(".alarm-comment")) return;
+  event.preventDefault();
+  const form = event.target, details = form.closest("details"), button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    await api("/api/alarms/" + details.dataset.id + "/comments", {method:"POST", body:JSON.stringify({text:form.querySelector("textarea").value})});
+    await showAlarmDetails(details);
+  } catch (e) { form.parentElement.querySelector(".comment-status").textContent = e.message; button.disabled = false; }
+});
+$("#alarm-rows").addEventListener("click", async (event) => {
+  const button = event.target.closest(".case-alarm"); if (!button) return;
+  if (!activeCase) { alert("Create or select a case in Case Builder first."); return; }
+  const caseId = activeCase.id;
+  button.disabled = true;
+  try {
+    const id = button.dataset.id;
+    const [alarm, comments] = await Promise.all([api("/api/alarms/" + id), api("/api/alarms/" + id + "/comments")]);
+    if (!activeCase || activeCase.id !== caseId) throw new Error("Active case changed; add the alarm again.");
+    const params = alarm.raw?.parameters || {};
+    await addEvidence("Alarm: " + (alarm.alarm_name || alarm.event_key || id),
+      alarm.site_id || params.UNIFIhost || alarm.device_name || "Alarms", {alarm, comments});
+  } catch (e) { alert("Could not load alarm: " + e.message); }
+  finally { button.disabled = false; }
+});
+
 async function loadSetup() {
   $("#webhook-url").textContent = location.origin + CONFIG.webhook_path;
   const conns = await api("/api/connections");
@@ -315,7 +560,7 @@ $("#btn-save").onclick = async () => {
 };
 
 async function refresh() { await loadOverview(); await loadSetup(); }
-(async () => { CONFIG = await api("/api/config"); await refresh(); loadAlarms(); loadAgents(); setInterval(loadOverview, 60000); })();
+(async () => { CONFIG = await api("/api/config"); await refresh(); await loadCases(); loadAlarms(); loadAgents(); setInterval(loadOverview, 60000); })();
 </script>
 </body>
 </html>

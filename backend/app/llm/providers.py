@@ -14,9 +14,9 @@ def get_provider(name: str | None = None) -> LLMProvider:
 
         return AnthropicProvider(s.anthropic_api_key, s.anthropic_model)
     if name == "openai":
-        from .openai_provider import OpenAICompatibleProvider
+        from .openai_provider import OpenAIProvider
 
-        return OpenAICompatibleProvider("openai", s.openai_api_key, s.openai_model, s.openai_base_url or None)
+        return OpenAIProvider("openai", s.openai_api_key, s.openai_model, s.openai_base_url or None)
     if name == "ollama":
         from .openai_provider import OpenAICompatibleProvider
 

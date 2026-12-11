@@ -1,0 +1,175 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Connection(Base):
+    """A UniFi Site Manager API key and the account it gives access to."""
+
+    __tablename__ = "connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    api_key_encrypted: Mapped[str] = mapped_column(Text)
+    base_url: Mapped[str] = mapped_column(String(300), default="https://api.ui.com")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Host(Base):
+    """A UniFi console (host) discovered through a connection."""
+
+    __tablename__ = "hosts"
+
+    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str | None] = mapped_column(String(200))
+    hardware_id: Mapped[str | None] = mapped_column(String(200))
+    type: Mapped[str | None] = mapped_column(String(100))
+    ip_address: Mapped[str | None] = mapped_column(String(100))
+    firmware_version: Mapped[str | None] = mapped_column(String(100))
+    is_online: Mapped[bool | None] = mapped_column(Boolean)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Site(Base):
+    __tablename__ = "sites"
+
+    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    host_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(String(300))
+    timezone: Mapped[str | None] = mapped_column(String(100))
+    monitored: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class SiteSnapshot(Base):
+    """Site health at one point in time, taken on every poll."""
+
+    __tablename__ = "site_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(200), index=True)
+    host_id: Mapped[str | None] = mapped_column(String(200))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    total_devices: Mapped[int | None] = mapped_column(Integer)
+    offline_devices: Mapped[int | None] = mapped_column(Integer)
+    pending_update_devices: Mapped[int | None] = mapped_column(Integer)
+    wifi_clients: Mapped[int | None] = mapped_column(Integer)
+    wired_clients: Mapped[int | None] = mapped_column(Integer)
+    guest_clients: Mapped[int | None] = mapped_column(Integer)
+    critical_notifications: Mapped[int | None] = mapped_column(Integer)
+    wan_uptime_pct: Mapped[float | None] = mapped_column(Float)
+    tx_retry_pct: Mapped[float | None] = mapped_column(Float)
+    isp_name: Mapped[str | None] = mapped_column(String(200))
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Device(Base):
+    """Latest known state of a device. Upserted on every poll."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    host_id: Mapped[str] = mapped_column(String(200), index=True)
+    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    mac: Mapped[str | None] = mapped_column(String(50), index=True)
+    name: Mapped[str | None] = mapped_column(String(200))
+    model: Mapped[str | None] = mapped_column(String(100))
+    product_line: Mapped[str | None] = mapped_column(String(100))
+    ip: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str | None] = mapped_column(String(50))
+    version: Mapped[str | None] = mapped_column(String(100))
+    firmware_status: Mapped[str | None] = mapped_column(String(100))
+    update_available: Mapped[str | None] = mapped_column(String(100))
+    is_console: Mapped[bool | None] = mapped_column(Boolean)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class IspMetric(Base):
+    __tablename__ = "isp_metrics"
+    __table_args__ = (UniqueConstraint("site_id", "ts", "interval", name="uq_isp_metric"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(200), index=True)
+    host_id: Mapped[str | None] = mapped_column(String(200))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    interval: Mapped[str] = mapped_column(String(10), default="5m")
+    avg_latency_ms: Mapped[float | None] = mapped_column(Float)
+    max_latency_ms: Mapped[float | None] = mapped_column(Float)
+    packet_loss_pct: Mapped[float | None] = mapped_column(Float)
+    download_kbps: Mapped[float | None] = mapped_column(Float)
+    upload_kbps: Mapped[float | None] = mapped_column(Float)
+    uptime_pct: Mapped[float | None] = mapped_column(Float)
+    downtime_s: Mapped[float | None] = mapped_column(Float)
+    isp_name: Mapped[str | None] = mapped_column(String(200))
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AlarmEvent(Base):
+    """One received UniFi alarm webhook, with its key fields mapped to columns."""
+
+    __tablename__ = "alarm_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str | None] = mapped_column(String(50))
+    alarm_name: Mapped[str | None] = mapped_column(String(300), index=True)
+    event_key: Mapped[str | None] = mapped_column(String(200), index=True)
+    severity: Mapped[str | None] = mapped_column(String(30))
+    device_mac: Mapped[str | None] = mapped_column(String(50), index=True)
+    device_name: Mapped[str | None] = mapped_column(String(200))
+    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    host_id: Mapped[str | None] = mapped_column(String(200))
+    message: Mapped[str | None] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(Text)
+    payload_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Agent(Base):
+    __tablename__ = "agents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(30))  # anthropic | openai | ollama
+    model: Mapped[str | None] = mapped_column(String(100))
+    system_prompt: Mapped[str] = mapped_column(Text)
+    tools: Mapped[list] = mapped_column(JSON, default=list)
+    # Reserved for the next iteration: MCP servers whose tools the agent may use.
+    mcp_servers: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(30))
+    model: Mapped[str | None] = mapped_column(String(100))
+    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    output: Mapped[str | None] = mapped_column(Text)
+    tool_calls: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

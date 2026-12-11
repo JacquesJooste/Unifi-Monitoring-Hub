@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniFi Monitoring Hub</title>
+<style>
+  :root { --bg:#0f1419; --panel:#171e26; --line:#26313d; --text:#e6edf3; --muted:#8b98a5; --accent:#3b82f6;
+          --crit:#ef4444; --warn:#f59e0b; --ok:#22c55e; --info:#64748b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  nav button { background:none; border:0; color:var(--muted); padding:8px 12px; cursor:pointer; font:inherit; border-radius:6px; }
+  nav button.active, nav button:hover { color:var(--text); background:var(--line); }
+  main { padding:24px; max-width:1400px; margin:0 auto; }
+  section { display:none; } section.active { display:block; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); }
+  .cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .stat .v { font-size:28px; font-weight:600; } .stat .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  h2 { font-size:15px; margin:0 0 12px; } h3 { font-size:14px; margin:0 0 8px; }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  input,select,textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+  button.btn { background:var(--accent); color:white; border:0; border-radius:6px; padding:8px 14px; cursor:pointer; font:inherit; }
+  button.btn.secondary { background:var(--line); } button.btn:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .muted { color:var(--muted); } .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:var(--line); }
+  .sev-critical { background:var(--crit); } .sev-warning { background:var(--warn); color:#111; } .sev-info { background:var(--info); }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:4px 12px; font-size:13px; } .kv span:nth-child(odd) { color:var(--muted); }
+  .md h1,.md h2,.md h3 { margin:16px 0 8px; } .md ul,.md ol { padding-left:20px; } .md code { background:var(--line); padding:1px 4px; border-radius:4px; }
+  iframe { width:100%; height:80vh; border:1px solid var(--line); border-radius:10px; background:white; }
+  code.block { display:block; padding:8px; background:var(--bg); border-radius:6px; word-break:break-all; }
+  .err { color:var(--crit); }
+</style>
+</head>
+<body>
+<header>
+  <h1>UniFi Monitoring Hub</h1>
+  <nav id="nav">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="alarms">Live alarms</button>
+    <button data-tab="ai">AI summary</button>
+    <button data-tab="dashboards">Dashboards</button>
+    <button data-tab="setup">Setup</button>
+  </nav>
+</header>
+<main>
+  <section id="overview" class="active">
+    <div class="grid" id="stats"></div>
+    <h2 style="margin-top:24px">Monitored sites</h2>
+    <div class="cards" id="site-cards"></div>
+  </section>
+
+  <section id="alarms">
+    <div class="row"><span class="pill" id="live-state">connecting…</span><span class="muted">New alarms appear as UniFi sends them.</span></div>
+    <div class="card"><table><thead><tr><th>Received</th><th>Severity</th><th>Alarm</th><th>Device</th><th>Site</th><th>Message</th></tr></thead><tbody id="alarm-rows"></tbody></table></div>
+  </section>
+
+  <section id="ai">
+    <div class="card">
+      <div class="row">
+        <select id="ai-agent"></select>
+        <select id="ai-site"></select>
+        <select id="ai-hours"><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option></select>
+        <select id="ai-provider"><option value="">Agent default provider</option><option value="anthropic">Claude</option><option value="openai">OpenAI</option><option value="ollama">Ollama (local)</option></select>
+        <input id="ai-model" placeholder="Model (optional)">
+        <button class="btn" id="ai-run">Run</button>
+      </div>
+      <div id="ai-status" class="muted"></div>
+    </div>
+    <div class="card md" id="ai-output" style="margin-top:16px"></div>
+    <h2 style="margin-top:24px">Recent runs</h2>
+    <div class="card"><table><thead><tr><th>#</th><th>When</th><th>Site</th><th>Provider</th><th>Status</th><th></th></tr></thead><tbody id="run-rows"></tbody></table></div>
+  </section>
+
+  <section id="dashboards">
+    <div class="row"><span class="muted">Template dashboards run in Grafana.</span><a id="grafana-link" target="_blank" class="pill">Open in Grafana ↗</a></div>
+    <iframe id="grafana-frame" title="Grafana"></iframe>
+  </section>
+
+  <section id="setup">
+    <div class="cards">
+      <div class="card">
+        <h2>Add a UniFi account</h2>
+        <p class="muted">Paste a Site Manager API key (unifi.ui.com → API). The hub discovers the consoles and sites it can see.</p>
+        <div class="row"><input id="conn-name" placeholder="Name, e.g. Client A" style="flex:1"></div>
+        <div class="row"><input id="conn-key" type="password" placeholder="API key" style="flex:1"></div>
+        <div class="row"><button class="btn secondary" id="btn-preview">Preview discovery</button><button class="btn" id="btn-save">Save and discover</button></div>
+        <div id="discover-out"></div>
+      </div>
+      <div class="card">
+        <h2>UniFi webhook</h2>
+        <p class="muted">In UniFi, create an alarm with a <b>Webhook</b> action (POST) pointing at:</p>
+        <code class="block" id="webhook-url"></code>
+        <p class="muted">Add <code>?site=&lt;siteId&gt;</code> to tag alarms with a site. The token is <code>WEBHOOK_TOKEN</code> from <code>.env</code>.</p>
+      </div>
+    </div>
+    <h2 style="margin-top:24px">Accounts</h2>
+    <div class="card"><table><thead><tr><th>Name</th><th>Last sync</th><th>Status</th><th></th></tr></thead><tbody id="conn-rows"></tbody></table></div>
+    <h2 style="margin-top:24px">Sites</h2>
+    <div class="card"><table><thead><tr><th>Monitor</th><th>Site</th><th>Console</th><th>Timezone</th><th>Site ID</th></tr></thead><tbody id="site-rows"></tbody></table></div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (t) => t ? new Date(t.endsWith("Z") || t.includes("+") ? t : t + "Z").toLocaleString() : "–";
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+let CONFIG = {}, SITES = [];
+
+document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#nav button, section").forEach((e) => e.classList.remove("active"));
+  b.classList.add("active"); $("#" + b.dataset.tab).classList.add("active");
+  if (b.dataset.tab === "dashboards" && !$("#grafana-frame").src) {
+    const url = CONFIG.grafana_url + "/d/unifi-site-overview/unifi-site-overview?orgId=1&kiosk";
+    $("#grafana-frame").src = url; $("#grafana-link").href = url;
+  }
+});
+
+function stat(label, value) { return `<div class="card stat"><div class="v">${esc(value ?? "–")}</div><div class="l">${esc(label)}</div></div>`; }
+
+async function loadOverview() {
+  const s = await api("/api/stats");
+  const sev = s.alarms_24h_by_severity || {};
+  $("#stats").innerHTML = stat("Consoles", s.hosts) + stat("Monitored sites", `${s.monitored_sites} / ${s.sites}`) +
+    stat("Devices", s.devices) + stat("Alarms (24h)", s.alarms_24h) + stat("Critical (24h)", sev.critical || 0) + stat("Warnings (24h)", sev.warning || 0);
+  SITES = await api("/api/sites");
+  const mon = SITES.filter((x) => x.monitored);
+  $("#site-cards").innerHTML = mon.length ? mon.map((x) => {
+    const l = x.latest || {};
+    const state = l.offline_devices > 0 || l.critical_notifications > 0 ? "sev-warning" : "sev-info";
+    return `<div class="card"><h3>${esc(x.name)} <span class="pill ${state}">${l.ts ? (l.offline_devices > 0 ? "attention" : "ok") : "no data yet"}</span></h3>
+      <div class="muted" style="margin-bottom:8px">${esc(x.host_name || x.host_id || "")}</div>
+      <div class="kv"><span>Devices</span><span>${esc(l.total_devices ?? "–")}</span><span>Offline</span><span>${esc(l.offline_devices ?? "–")}</span>
+      <span>Clients (Wi-Fi / wired / guest)</span><span>${esc(l.wifi_clients ?? "–")} / ${esc(l.wired_clients ?? "–")} / ${esc(l.guest_clients ?? "–")}</span>
+      <span>WAN uptime</span><span>${l.wan_uptime_pct != null ? esc(l.wan_uptime_pct) + "%" : "–"}</span><span>ISP</span><span>${esc(l.isp_name || "–")}</span>
+      <span>Last poll</span><span>${fmt(l.ts)}</span></div></div>`;
+  }).join("") : `<div class="card muted">No monitored sites yet. Add an account and tick sites under Setup.</div>`;
+  const opts = SITES.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.monitored ? "" : " (not monitored)"}</option>`).join("");
+  $("#ai-site").innerHTML = `<option value="">All monitored sites</option>` + opts;
+}
+
+function alarmRow(a) {
+  return `<tr><td>${fmt(a.received_at)}</td><td><span class="pill sev-${esc(a.severity)}">${esc(a.severity)}</span></td>
+    <td>${esc(a.alarm_name || a.event_key)}</td><td>${esc(a.device_name || a.device_mac || "")}</td><td>${esc(a.site_id || "")}</td><td>${esc(a.message || "")}</td></tr>`;
+}
+async function loadAlarms() {
+  const rows = await api("/api/alarms?limit=200");
+  $("#alarm-rows").innerHTML = rows.map(alarmRow).join("") || `<tr><td colspan="6" class="muted">No alarms received yet.</td></tr>`;
+  const es = new EventSource("/api/alarms-stream?after_id=" + (rows[0]?.id || 0));
+  es.onopen = () => $("#live-state").textContent = "live";
+  es.onerror = () => $("#live-state").textContent = "reconnecting…";
+  es.onmessage = (e) => {
+    const tb = $("#alarm-rows"); if (tb.querySelector(".muted")) tb.innerHTML = "";
+    tb.insertAdjacentHTML("afterbegin", alarmRow(JSON.parse(e.data)));
+  };
+}
+
+function md(text) {
+  const lines = esc(text || "").split("\n"); let html = "", list = null;
+  const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
+  for (const line of lines) {
+    const ul = line.match(/^\s*[-*] (.*)/), ol = line.match(/^\s*\d+\. (.*)/), h = line.match(/^(#{1,3}) (.*)/);
+    const want = ul ? "ul" : ol ? "ol" : null;
+    if (list && want !== list) { html += `</${list}>`; list = null; }
+    if (want && !list) { html += `<${want}>`; list = want; }
+    if (ul || ol) html += `<li>${inline((ul || ol)[1])}</li>`;
+    else if (h) html += `<h${h[1].length + 1}>${inline(h[2])}</h${h[1].length + 1}>`;
+    else if (line.trim()) html += `<p>${inline(line)}</p>`;
+  }
+  return html + (list ? `</${list}>` : "");
+}
+async function loadAgents() {
+  const agents = await api("/api/agents");
+  $("#ai-agent").innerHTML = agents.map((a) => `<option value="${a.id}">${esc(a.name)} (${esc(a.provider)})</option>`).join("");
+  loadRuns();
+}
+async function loadRuns() {
+  const runs = await api("/api/runs");
+  $("#run-rows").innerHTML = runs.map((r) => `<tr><td>${r.id}</td><td>${fmt(r.created_at)}</td><td>${esc(r.site_id || "all")}</td>
+    <td>${esc(r.provider)} ${esc(r.model || "")}</td><td>${esc(r.status)}</td><td><button class="btn secondary" onclick="showRun(${r.id})">View</button></td></tr>`).join("");
+}
+async function showRun(id) {
+  const r = await api("/api/runs/" + id);
+  $("#ai-output").innerHTML = r.error ? `<p class="err">${esc(r.error)}</p>` : md(r.output) +
+    (r.tool_calls?.length ? `<p class="muted">Tools used: ${r.tool_calls.map((c) => esc(c.name)).join(", ")}</p>` : "");
+  return r;
+}
+$("#ai-run").onclick = async () => {
+  $("#ai-run").disabled = true; $("#ai-status").textContent = "Running… the agent is gathering data.";
+  try {
+    const run = await api(`/api/agents/${$("#ai-agent").value}/run`, {method: "POST", body: JSON.stringify({
+      site_id: $("#ai-site").value || null, hours: +$("#ai-hours").value,
+      provider: $("#ai-provider").value || null, model: $("#ai-model").value || null})});
+    let r; do { await new Promise((res) => setTimeout(res, 2000)); r = await api("/api/runs/" + run.id); } while (["queued", "running"].includes(r.status));
+    await showRun(run.id); $("#ai-status").textContent = `Finished: ${r.status}`; loadRuns();
+  } catch (e) { $("#ai-status").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("#ai-run").disabled = false;
+};
+
+async function loadSetup() {
+  $("#webhook-url").textContent = location.origin + CONFIG.webhook_path;
+  const conns = await api("/api/connections");
+  $("#conn-rows").innerHTML = conns.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.last_sync_at)}</td>
+    <td>${c.last_error ? `<span class="err">${esc(c.last_error)}</span>` : "ok"}</td>
+    <td><button class="btn secondary" onclick="syncConn(${c.id}, this)">Sync now</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">None yet.</td></tr>`;
+  $("#site-rows").innerHTML = SITES.map((x) => `<tr><td><input type="checkbox" ${x.monitored ? "checked" : ""} onchange="toggleSite('${esc(x.id)}', this.checked)"></td>
+    <td>${esc(x.name)}</td><td>${esc(x.host_name || "")}</td><td>${esc(x.timezone || "")}</td><td class="muted">${esc(x.id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No sites discovered yet.</td></tr>`;
+}
+async function toggleSite(id, on) { await api("/api/sites/" + encodeURIComponent(id), {method: "PATCH", body: JSON.stringify({monitored: on})}); await loadOverview(); }
+async function syncConn(id, btn) {
+  btn.disabled = true; btn.textContent = "Syncing…";
+  try { await api(`/api/connections/${id}/sync`, {method: "POST"}); } catch (e) { alert(e.message); }
+  await refresh(); btn.disabled = false; btn.textContent = "Sync now";
+}
+function renderDiscovery(d) {
+  return d.hosts.map((h) => `<div class="card" style="margin-top:8px"><b>${esc(h.name)}</b> <span class="muted">${esc(h.type || "")} ${esc(h.ipAddress || "")}</span>
+    <ul>${h.sites.map((s) => `<li>${esc(s.name)} <span class="muted">${esc(s.siteId)}</span></li>`).join("")}</ul></div>`).join("") || `<p class="muted">No consoles found for this key.</p>`;
+}
+$("#btn-preview").onclick = async () => {
+  try { $("#discover-out").innerHTML = renderDiscovery(await api("/api/discover", {method: "POST", body: JSON.stringify({api_key: $("#conn-key").value})})); }
+  catch (e) { $("#discover-out").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+};
+$("#btn-save").onclick = async () => {
+  try {
+    const c = await api("/api/connections", {method: "POST", body: JSON.stringify({name: $("#conn-name").value || "UniFi account", api_key: $("#conn-key").value})});
+    $("#conn-key").value = "";
+    $("#discover-out").innerHTML = c.discovered.error ? `<p class="err">${esc(c.discovered.error)}</p>` : `<p>Found ${c.discovered.hosts} consoles and ${c.discovered.sites} sites. Tick the sites to monitor below.</p>`;
+    await refresh();
+  } catch (e) { $("#discover-out").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+};
+
+async function refresh() { await loadOverview(); await loadSetup(); }
+(async () => { CONFIG = await api("/api/config"); await refresh(); loadAlarms(); loadAgents(); setInterval(loadOverview, 60000); })();
+</script>
+</body>
+</html>

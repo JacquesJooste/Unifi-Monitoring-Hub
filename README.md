@@ -28,7 +28,10 @@ Then in the hub UI:
 2. Tick the sites to monitor. They are polled every `POLL_INTERVAL_SECONDS` (or click **Sync now**).
 3. In UniFi, add an alarm with a **Webhook** action pointing at
    `http://<hub-host>:8000/api/webhooks/unifi/<WEBHOOK_TOKEN>?site=<siteId>`.
-4. **AI summary** → pick the agent, site, window and provider, then **Run**.
+4. **AI assistant** → pick the agent, site, window and provider, then **Run**.
+   Ask follow-up questions under **Discuss findings**, or start a conversation without a summary.
+   Viewing a successful run starts a conversation using that run's findings and time window.
+   Conversations remain in the page until reset or reload; individual requests and responses are saved as runs.
 
 ### Troubleshooting
 

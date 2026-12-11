@@ -54,6 +54,7 @@ def run_agent(
     model: str | None = None,
     provider: LLMProvider | None = None,
     run: AgentRun | None = None,
+    chat: bool = False,
 ) -> AgentRun:
     """Run ``agent`` and record the result. Pass ``run`` to fill in a row queued by the API."""
     run = run or AgentRun(agent_id=agent.id)
@@ -80,7 +81,10 @@ def run_agent(
 
     tools = HubTools(session, window_start, window_end, site_id).specs(agent.tools or None)
     try:
-        result = provider.run(system=agent.system_prompt, prompt=prompt, tools=tools, model=model)
+        system = agent.system_prompt
+        if chat:
+            system += "\n\nFor this conversation, answer the user's questions directly rather than writing a new structured summary. Use tools when needed."
+        result = provider.run(system=system, prompt=prompt, tools=tools, model=model)
         run.output = result.text
         run.model = result.model or model
         run.tool_calls = [asdict(c) for c in result.tool_calls]

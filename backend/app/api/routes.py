@@ -343,6 +343,7 @@ class RunIn(BaseModel):
     provider: str | None = Field(default=None, pattern="^(anthropic|openai|ollama)$")
     model: str | None = None
     prompt: str | None = None
+    chat: bool = False
 
 
 def _execute_run(run_id: int, agent_id: int, body: RunIn, start: datetime, end: datetime) -> None:
@@ -350,7 +351,7 @@ def _execute_run(run_id: int, agent_id: int, body: RunIn, start: datetime, end: 
         agent = s.get(Agent, agent_id)
         run_agent(
             s, agent, window_start=start, window_end=end, site_id=body.site_id, prompt=body.prompt,
-            provider_name=body.provider, model=body.model, run=s.get(AgentRun, run_id),
+            provider_name=body.provider, model=body.model, run=s.get(AgentRun, run_id), chat=body.chat,
         )
 
 

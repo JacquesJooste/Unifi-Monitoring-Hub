@@ -36,10 +36,13 @@ def test_agents_seeded_and_run_endpoint(monkeypatch):
     import app.llm.agent as agent_mod
     from app.llm.base import AgentResult
 
+    calls = []
+
     class Fake:
         name = "fake"
 
         def run(self, **kw):
+            calls.append(kw)
             return AgentResult(text="All good.")
 
     monkeypatch.setattr(agent_mod, "get_provider", lambda name=None: Fake())
@@ -49,4 +52,13 @@ def test_agents_seeded_and_run_endpoint(monkeypatch):
         run = c.post(f"/api/agents/{agents[0]['id']}/run", json={"hours": 24}).json()
         done = c.get(f"/api/runs/{run['id']}").json()
         assert done["status"] == "succeeded" and done["output"] == "All good."
+        chat = c.post(f"/api/agents/{agents[0]['id']}/run", json={
+            "start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z",
+            "prompt": "What happened?", "chat": True,
+        }).json()
+        done = c.get(f"/api/runs/{chat['id']}").json()
+        assert done["status"] == "succeeded" and done["prompt"] == "What happened?"
+        assert done["window_start"].startswith("2026-12-01")
+        assert calls[-1]["prompt"] == "What happened?"
+        assert "answer the user's questions directly" in calls[-1]["system"]
         assert c.post("/api/agents", json={"name": "x", "system_prompt": "y", "tools": ["rm_rf"]}).status_code == 400

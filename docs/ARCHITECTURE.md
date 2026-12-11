@@ -38,7 +38,7 @@ workflows (trigger, AI step, alert) later.
 | Database | **PostgreSQL 16** | Clean relational tables, JSONB for raw payloads, native Grafana data source. TimescaleDB is a drop-in upgrade if time-series volume grows. SQLite works for local dev and tests. |
 | Scheduling | **APScheduler** inside the API process | Enough for polling in a POC; move to a worker queue when workflows arrive. |
 | Dashboards | **Grafana OSS** (POC), **React + react-grid-layout + Apache ECharts** (later builder) | Grafana gives dozens of panel types, transformations and calculated fields today, with no front-end work. It can be embedded (iframe) in the hub. The bespoke builder comes later for a branded client experience. Note Grafana is AGPLv3: fine for self-hosting, worth checking before reselling a modified version. |
-| LLM | Own thin provider layer: **Anthropic SDK** for Claude, **OpenAI SDK** for OpenAI, OpenAI SDK pointed at Ollama's OpenAI-compatible `/v1` endpoint for local models | One tool-calling loop, three providers, no heavy framework lock-in. Hub data is exposed as tools, so the same tools can later be published as an MCP server. |
+| LLM | Own thin provider layer: **Anthropic SDK** for Claude, **OpenAI Responses API** for OpenAI, OpenAI SDK pointed at Ollama's chat-completions-compatible `/v1` endpoint for local models | Provider-specific tool-calling loops, no heavy framework lock-in. Hub data is exposed as tools, so the same tools can later be published as an MCP server. |
 | Secrets | API keys encrypted at rest with Fernet (`HUB_SECRET_KEY`) | Keeps client keys out of plain text in the DB. |
 
 ### Why not build the dashboard ourselves now

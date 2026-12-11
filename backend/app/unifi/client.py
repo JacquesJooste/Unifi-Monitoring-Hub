@@ -90,16 +90,20 @@ class UnifiClient:
         return self._paged("/v1/devices", params=params)
 
     def isp_metrics(self, interval: str = "5m", duration: str | None = "24h") -> list[dict]:
-        """Early-access ISP metrics for every site the key can see.
+        """ISP metrics for every site the key can see.
 
         ``interval`` is ``5m`` or ``1h``; ``duration`` is ``24h`` (5m) or ``7d``/``30d`` (1h).
         """
         params = {"duration": duration} if duration else None
-        return self._request("GET", f"/ea/isp-metrics/{interval}", params=params).get("data") or []
+        return self._request("GET", f"/v1/isp-metrics/{interval}", params=params).get("data") or []
 
     def query_isp_metrics(self, sites: list[dict], interval: str = "5m") -> list[dict]:
-        """``sites``: ``[{hostId, siteId, beginTimestamp, endTimestamp}]`` (RFC 3339)."""
-        body = self._request("POST", f"/ea/isp-metrics/{interval}/query", json={"sites": sites})
+        """ISP metrics for chosen sites only.
+
+        ``sites``: ``[{hostId, siteId, beginTimestamp, endTimestamp}]`` (RFC 3339). Sites the key
+        cannot access are skipped by the API (``status: partialSuccess``).
+        """
+        body = self._request("POST", f"/v1/isp-metrics/{interval}/query", json={"sites": sites})
         data = body.get("data") or {}
         return data.get("metrics", data) if isinstance(data, dict) else data
 

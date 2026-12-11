@@ -25,12 +25,12 @@ DEVICES = {"data": [{"hostId": HOST_ID, "hostName": "Client A UDM", "updatedAt":
     {"id": "dev-2", "mac": "AABBCCDDEE02", "name": "Lobby AP", "model": "U7-Pro", "productLine": "network",
      "status": "offline", "version": "7.0.50", "updateAvailable": "7.0.66", "isConsole": False},
 ]}], "httpStatusCode": 200}
-ISP = {"data": [{"metricType": "5m", "hostId": HOST_ID, "siteId": SITE_ID, "periods": [
-    {"metricTime": "2026-12-11T09:55:00Z", "data": {"wan": {"avgLatency": 12, "maxLatency": 40, "packetLossRate": 0, "download_kbps": 50000,
+ISP = {"data": {"metrics": [{"metricType": "5m", "hostId": HOST_ID, "siteId": SITE_ID, "periods": [
+    {"metricTime": "2026-12-11T09:55:00Z", "data": {"wan": {"avgLatency": 12, "maxLatency": 40, "packetLoss": 0, "download_kbps": 50000,
                                                             "upload_kbps": 20000, "uptime": 100, "downtime": 0, "ispName": "Example ISP"}}},
-    {"metricTime": "2026-12-11T10:00:00Z", "data": {"wan": {"avgLatency": 85, "maxLatency": 300, "packetLossRate": 3.5, "download_kbps": 1000,
+    {"metricTime": "2026-12-11T10:00:00Z", "data": {"wan": {"avgLatency": 85, "maxLatency": 300, "packetLoss": 3.5, "download_kbps": 1000,
                                                             "upload_kbps": 500, "uptime": 90, "downtime": 30, "ispName": "Example ISP"}}},
-]}], "httpStatusCode": 200}
+]}]}, "httpStatusCode": 200}
 
 
 def handler(request: httpx.Request) -> httpx.Response:
@@ -42,8 +42,12 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=SITES)
     if path == "/v1/devices":
         return httpx.Response(200, json=DEVICES)
-    if path == "/ea/isp-metrics/5m":
-        return httpx.Response(200, json=ISP)
+    if path == "/v1/isp-metrics/5m/query" and request.method == "POST":
+        sites = json.loads(request.content)["sites"]
+        assert all({"hostId", "siteId", "beginTimestamp", "endTimestamp"} <= set(x) for x in sites)
+        requested = {x["siteId"] for x in sites}
+        body = {"data": {"metrics": [m for m in ISP["data"]["metrics"] if m["siteId"] in requested]}, "httpStatusCode": 200}
+        return httpx.Response(200, json=body)
     return httpx.Response(404, content=json.dumps({"message": "not found"}))
 
 

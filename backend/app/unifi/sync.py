@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -47,6 +47,13 @@ def _num(value: Any) -> float | None:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def _first_present(d: dict, *keys: str) -> Any:
+    for k in keys:
+        if d.get(k) is not None:
+            return d[k]
+    return None
 
 
 def _int(value: Any) -> int | None:
@@ -168,7 +175,7 @@ def store_isp_metrics(session: Session, metric_sets: list[dict], site_ids: set[s
                     interval=interval,
                     avg_latency_ms=_num(wan.get("avgLatency")),
                     max_latency_ms=_num(wan.get("maxLatency")),
-                    packet_loss_pct=_num(wan.get("packetLossRate")),
+                    packet_loss_pct=_num(_first_present(wan, "packetLoss", "packetLossRate")),
                     download_kbps=_num(wan.get("download_kbps")),
                     upload_kbps=_num(wan.get("upload_kbps")),
                     uptime_pct=_num(wan.get("uptime")),
@@ -234,7 +241,15 @@ def sync_connection(session: Session, conn: Connection, client: UnifiClient | No
                 result["errors"].append(f"devices: {exc}")
 
             try:
-                metrics = client.isp_metrics("5m", "24h")
+                end = datetime.now(timezone.utc).replace(microsecond=0)
+                begin = end - timedelta(hours=24)
+                wanted = [
+                    {"hostId": r.host_id, "siteId": r.id,
+                     "beginTimestamp": begin.isoformat().replace("+00:00", "Z"),
+                     "endTimestamp": end.isoformat().replace("+00:00", "Z")}
+                    for r in site_rows if r.monitored and r.host_id
+                ]
+                metrics = client.query_isp_metrics(wanted, "5m")
                 result["isp_metrics"] = store_isp_metrics(session, metrics, monitored)
             except Exception as exc:
                 log.warning("ISP metrics sync failed: %s", exc)

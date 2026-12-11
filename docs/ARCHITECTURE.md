@@ -23,7 +23,7 @@ workflows (trigger, AI step, alert) later.
 | Area | In the POC | Later |
 |---|---|---|
 | Webhook intake | `POST /api/webhooks/unifi/{token}`, raw payload kept, key fields mapped, de-duplication | Per-site tokens, HMAC signatures, payload mappers per UniFi app (Network, Protect, Access) |
-| REST connector | Connections (API key, encrypted at rest), discovery of hosts and sites, select sites to monitor, scheduled polling of sites, devices and ISP metrics | Local console API (Network Integration API via the cloud connector or direct), clients, WLAN/port stats |
+| REST connector | Connections (API key, encrypted at rest), discovery of hosts and sites, select sites to monitor, scheduled polling of sites, devices and ISP metrics (Site Manager API v1.0.0) | UniFi Network API v11.1.61 via the cloud connector or direct: clients, per-device statistics, WANs, networks, Wi-Fi, firewall |
 | Dashboards | Grafana, provisioned with a "UniFi Site Overview" template over Postgres | In-app dashboard builder (see below) |
 | AI | Provider abstraction for Claude, OpenAI and Ollama with tool calling. One agent, "Site summariser", that reads alarms, health snapshots, devices and ISP metrics for a time window | Agent builder UI, MCP servers as tool sources, skills, scheduled reports |
 | Alerts and workflows | Not in POC | Rules engine: trigger (webhook/threshold/schedule), AI step, actions (email, outgoing webhook/HTTP) |
@@ -79,5 +79,6 @@ The later in-app builder reads the same tables, so nothing is thrown away.
 - **Devices to sites**: the Site Manager devices endpoint is grouped by host,
   not site. Devices are attached to a site when the host has exactly one site,
   otherwise they stay host-level.
-- **ISP metrics** use the early-access `/ea/isp-metrics` endpoints, which may change.
+- **ISP metrics** are fetched with `POST /v1/isp-metrics/5m/query` for monitored sites only (checked against Site Manager API spec v1.0.0).
+- **Network API (v11.1.61)**: the detailed layer (clients, device statistics, WANs, networks, Wi-Fi, firewall) is reached through the cloud connector at `/v1/connector/consoles/{hostId}/proxy/network/integration/v1/...` or directly on the console. Its site IDs are not the same as Site Manager site IDs, so the next step maps them per console.
 - Authentication for the hub UI is not in the POC: run it on a trusted network.

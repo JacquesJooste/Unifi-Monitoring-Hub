@@ -297,7 +297,7 @@ $("#chat-form").onsubmit = async (event) => {
       site_id: chatContext.site_id, start: chatContext.start, end: chatContext.end, provider: chatContext.provider,
       model: chatContext.model, prompt, chat: true})});
     const result = await waitForRun(run.id);
-    if (result.status !== "succeeded") throw new Error(result.error || `Run finished: ${result.status}`);
+    if (result.status !== "succeeded") throw new Error(result.error || result.output || `Run finished: ${result.status}`);
     chatContext.provider = result.provider;
     chatContext.model = result.model;
     chatHistory = [...messages, {role: "assistant", content: result.output}];

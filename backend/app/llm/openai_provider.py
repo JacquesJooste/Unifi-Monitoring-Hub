@@ -62,7 +62,7 @@ class OpenAIProvider(OpenAICompatibleProvider):
         model = model or self.default_model
         by_name = {t.name: t for t in tools}
         tool_defs = [
-            {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
+            {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters, "strict": False}
             for t in tools
         ]
         inputs: list[dict] = [{"role": "user", "content": prompt}]

@@ -30,6 +30,15 @@ Then in the hub UI:
    `http://<hub-host>:8000/api/webhooks/unifi/<WEBHOOK_TOKEN>?site=<siteId>`.
 4. **AI summary** → pick the agent, site, window and provider, then **Run**.
 
+### Troubleshooting
+
+- **Hub can't connect to the database on first start**: check `docker compose logs postgres`.
+  If the first start failed (for example the init script had Windows line endings from an
+  older clone), the database volume is half-initialised. Pull the latest code, then reset it:
+  `docker compose down -v && docker compose up -d --build` (this deletes stored hub data).
+- **Changed `POSTGRES_PASSWORD` after the first start**: the volume keeps the old password.
+  Restore it, or reset the volume as above.
+
 ## Development
 
 ```bash

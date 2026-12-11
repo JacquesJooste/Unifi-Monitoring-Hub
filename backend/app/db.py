@@ -1,29 +1,74 @@
+import logging
+import time
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import get_settings
+from .config import Settings, get_settings
+
+log = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
     pass
 
 
-def _make_engine(url: str):
+def database_url(s: Settings) -> URL:
+    if s.database_url:
+        return make_url(s.database_url)
+    if s.postgres_host:
+        # URL.create escapes the password, so any characters are safe.
+        return URL.create(
+            "postgresql+psycopg",
+            username=s.postgres_user,
+            password=s.postgres_password or None,
+            host=s.postgres_host,
+            port=s.postgres_port,
+            database=s.postgres_db,
+        )
+    return make_url("sqlite:///./hub.db")
+
+
+def _make_engine(url: URL):
     kwargs = {"pool_pre_ping": True}
-    if url.startswith("sqlite"):
+    if url.get_backend_name() == "sqlite":
         kwargs["connect_args"] = {"check_same_thread": False}
     return create_engine(url, **kwargs)
 
 
-engine = _make_engine(get_settings().database_url)
+engine = _make_engine(database_url(get_settings()))
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def wait_for_db(attempts: int | None = None, delay: float = 2.0) -> None:
+    """Retry until the database accepts connections, with a clear message if it never does."""
+    attempts = attempts or get_settings().db_connect_attempts
+    for i in range(1, attempts + 1):
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return
+        except OperationalError as exc:
+            reason = (str(exc.orig).strip().splitlines() or [""])[0] if exc.orig else str(exc)
+            if "password authentication failed" in reason:
+                raise RuntimeError(
+                    "The database rejected the password. If POSTGRES_PASSWORD changed after the first "
+                    "start, the database volume still has the old one: restore the old value, or reset "
+                    "the volume with `docker compose down -v` (this deletes stored hub data)."
+                ) from exc
+            if i == attempts:
+                raise RuntimeError(f"Database not reachable after {attempts} attempts: {reason}") from exc
+            log.warning("database not ready (attempt %s/%s): %s", i, attempts, reason)
+            time.sleep(delay)
 
 
 def init_db() -> None:
     from . import models  # noqa: F401  (registers tables)
 
+    wait_for_db()
     Base.metadata.create_all(engine)
 
 

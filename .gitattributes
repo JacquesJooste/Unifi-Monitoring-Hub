@@ -1,0 +1,7 @@
+# Keep Unix line endings on scripts that run inside Linux containers, even when the
+# repo is cloned on Windows with core.autocrlf=true (CRLF breaks the Postgres init script).
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf

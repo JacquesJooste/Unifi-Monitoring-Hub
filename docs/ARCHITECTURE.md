@@ -1,0 +1,84 @@
+# UniFi Monitoring Hub: architecture and stack (POC)
+
+Status: proof of concept. This document explains what the POC covers, which
+stack it uses and why, and what comes next.
+
+## Goals
+
+A self-hosted hub that combines three data/intelligence sources for one UniFi
+console up to a multi-site estate:
+
+1. **UniFi alarm webhooks** received, mapped to clean columns and stored.
+2. **UniFi Site Manager REST API**: given an API key, discover consoles
+   (hosts) and sites, let the operator pick which sites to monitor, and poll
+   them for site health, devices and ISP metrics.
+3. **An LLM layer** with pluggable providers (Claude, OpenAI, Ollama) and
+   agents that use tools over the hub's own data.
+
+On top of those: template dashboards now, a custom dashboard builder and
+workflows (trigger, AI step, alert) later.
+
+## POC slice (this PR)
+
+| Area | In the POC | Later |
+|---|---|---|
+| Webhook intake | `POST /api/webhooks/unifi/{token}`, raw payload kept, key fields mapped, de-duplication | Per-site tokens, HMAC signatures, payload mappers per UniFi app (Network, Protect, Access) |
+| REST connector | Connections (API key, encrypted at rest), discovery of hosts and sites, select sites to monitor, scheduled polling of sites, devices and ISP metrics (Site Manager API v1.0.0) | UniFi Network API v11.1.61 via the cloud connector or direct: clients, per-device statistics, WANs, networks, Wi-Fi, firewall |
+| Dashboards | Grafana, provisioned with a "UniFi Site Overview" template over Postgres | In-app dashboard builder (see below) |
+| AI | Provider abstraction for Claude, OpenAI and Ollama with tool calling. One agent, "Site summariser", that reads alarms, health snapshots, devices and ISP metrics for a time window | Agent builder UI, MCP servers as tool sources, skills, scheduled reports |
+| Alerts and workflows | Not in POC | Rules engine: trigger (webhook/threshold/schedule), AI step, actions (email, outgoing webhook/HTTP) |
+| UI | One lightweight admin page (no build step) for connections, sites, alarms and AI summaries | Full React front end |
+
+## Stack choice
+
+| Concern | Choice | Why |
+|---|---|---|
+| Runtime | **Docker Compose** | One command self-hosting for clients; each component swappable. |
+| Backend | **Python 3.12 + FastAPI** | Fast to build, async HTTP, first-class SDKs for Anthropic, OpenAI and MCP; good for data processing. |
+| Database | **PostgreSQL 16** | Clean relational tables, JSONB for raw payloads, native Grafana data source. TimescaleDB is a drop-in upgrade if time-series volume grows. SQLite works for local dev and tests. |
+| Scheduling | **APScheduler** inside the API process | Enough for polling in a POC; move to a worker queue when workflows arrive. |
+| Dashboards | **Grafana OSS** (POC), **React + react-grid-layout + Apache ECharts** (later builder) | Grafana gives dozens of panel types, transformations and calculated fields today, with no front-end work. It can be embedded (iframe) in the hub. The bespoke builder comes later for a branded client experience. Note Grafana is AGPLv3: fine for self-hosting, worth checking before reselling a modified version. |
+| LLM | Own thin provider layer: **Anthropic SDK** for Claude, **OpenAI SDK** for OpenAI, OpenAI SDK pointed at Ollama's OpenAI-compatible `/v1` endpoint for local models | One tool-calling loop, three providers, no heavy framework lock-in. Hub data is exposed as tools, so the same tools can later be published as an MCP server. |
+| Secrets | API keys encrypted at rest with Fernet (`HUB_SECRET_KEY`) | Keeps client keys out of plain text in the DB. |
+
+### Why not build the dashboard ourselves now
+
+A builder with many chart types and calculated widgets is a project of its own.
+Grafana covers it immediately for the POC and proves which views clients want.
+The later in-app builder reads the same tables, so nothing is thrown away.
+
+## Components
+
+```
+ UniFi console ──alarm webhook──►  FastAPI hub  ◄──poll── UniFi Site Manager API (api.ui.com)
+                                      │
+                                      ▼
+                                  PostgreSQL  ◄── Grafana (template dashboards)
+                                      ▲
+                     LLM agents (Claude / OpenAI / Ollama) via tools
+```
+
+## Data model (POC)
+
+- `connections`: name, encrypted API key, base URL.
+- `hosts`: UniFi consoles discovered per connection (id, name, type, IP, firmware, last seen, raw).
+- `sites`: sites per host (hub key `<siteId>@<hostId>`, UniFi site ID, name, description, timezone, `monitored` flag, raw).
+- `site_snapshots`: time series of site health per poll (devices total/offline, clients wifi/wired/guest, critical notifications, WAN uptime %, ISP).
+- `devices`: latest device inventory per host (MAC, name, model, product line, status, firmware, update available).
+- `isp_metrics`: ISP latency, packet loss, throughput and uptime samples per site.
+- `alarm_events`: every received webhook: received/event time, alarm name, event key, severity, device MAC/name, site/host, message, raw payload, payload hash.
+- `agents` and `agent_runs`: agent definitions (provider, model, system prompt, tools) and every run with its output and tool calls.
+
+## Assumptions and open questions
+
+- **Webhook payload shape**: mapping follows UniFi's documented alarm webhook
+  (`alarm.name`, `alarm.conditions[]`, `alarm.triggers[].key/device`, `timestamp`),
+  verified against the sample in UniFi's docs, with fallbacks for legacy event
+  fields (`key`, `msg`, `subsystem`, `site_id`). The raw payload is always kept.
+- **Devices to sites**: the Site Manager devices endpoint is grouped by host,
+  not site. Devices are attached to a site when the host has exactly one site,
+  otherwise they stay host-level.
+- **ISP metrics** come from `GET /v1/isp-metrics/5m?duration=24h` (one call for all sites, filtered to monitored ones). The `POST .../query` variant returned no data for a valid site in live testing.
+- **Site keys**: UniFi site IDs are only unique per console (several consoles in the live account share one), so the hub keys sites as `<siteId>@<hostId>`. Webhook `?site=` accepts either form.
+- **Network API (v11.1.61)**: the detailed layer (clients, device statistics, WANs, networks, Wi-Fi, firewall) is reached through the cloud connector at `/v1/connector/consoles/{hostId}/proxy/network/integration/v1/...` or directly on the console. Its site IDs are not the same as Site Manager site IDs, so the next step maps them per console.
+- Authentication for the hub UI is not in the POC: run it on a trusted network.

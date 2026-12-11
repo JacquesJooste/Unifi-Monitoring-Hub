@@ -1,0 +1,381 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import SessionLocal, get_session
+from ..llm.agent import run_agent
+from ..llm.providers import PROVIDERS, provider_status
+from ..llm.tools import TOOL_NAMES
+from ..models import Agent, AgentRun, AlarmEvent, Connection, Device, Host, Site, SiteSnapshot
+from ..security import encrypt
+from ..unifi.client import UnifiApiError, UnifiClient
+from ..unifi.sync import discover_connection, parse_ts, sync_connection
+from ..webhooks import map_payload
+
+router = APIRouter(prefix="/api")
+
+
+def _dump(obj, fields: list[str]) -> dict:
+    return {f: getattr(obj, f) for f in fields}
+
+
+# -- meta ----------------------------------------------------------------------
+@router.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@router.get("/config")
+def config():
+    s = get_settings()
+    return {
+        "grafana_url": s.grafana_public_url,
+        "webhook_path": "/api/webhooks/unifi/<WEBHOOK_TOKEN>",
+        "poll_interval_seconds": s.poll_interval_seconds,
+        "providers": provider_status(),
+        "tools": TOOL_NAMES,
+    }
+
+
+# -- webhooks ------------------------------------------------------------------
+@router.post("/webhooks/unifi/{token}", status_code=202)
+async def receive_unifi_webhook(
+    token: str, request: Request, site: str | None = None, host: str | None = None, session: Session = Depends(get_session)
+):
+    if not secrets.compare_digest(token, get_settings().webhook_token):
+        raise HTTPException(status_code=404)
+    try:
+        payload = await request.json()
+    except ValueError:
+        body = (await request.body()).decode(errors="replace")
+        payload = {"message": body}
+    if not isinstance(payload, dict):
+        payload = {"items": payload}
+
+    event = map_payload(payload, site_hint=_resolve_site(session, site, host), host_hint=host)
+    # Enrich from the device inventory when the payload only carries a MAC.
+    if event.device_mac:
+        dev = session.scalars(select(Device).where(Device.mac == event.device_mac)).first()
+        if dev:
+            event.device_name = event.device_name or dev.name
+            event.site_id = event.site_id or dev.site_id
+            event.host_id = event.host_id or dev.host_id
+    session.add(event)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = session.scalars(select(AlarmEvent).where(AlarmEvent.payload_hash == event.payload_hash)).first()
+        return {"id": existing.id if existing else None, "duplicate": True}
+    return {"id": event.id, "duplicate": False, "alarm": event.alarm_name, "severity": event.severity}
+
+
+def _resolve_site(session: Session, site: str | None, host: str | None) -> str | None:
+    """Accept either the hub site key or a plain UniFi siteId in ?site=."""
+    if not site or session.get(Site, site):
+        return site
+    q = select(Site).where(Site.unifi_site_id == site)
+    if host:
+        q = q.where(Site.host_id == host)
+    matches = session.scalars(q).all()
+    return matches[0].id if len(matches) == 1 else site
+
+
+ALARM_FIELDS = ["id", "received_at", "event_time", "source", "alarm_name", "event_key", "severity",
+                "device_mac", "device_name", "site_id", "host_id", "message", "link"]
+
+
+@router.get("/alarms")
+def list_alarms(
+    site_id: str | None = None,
+    severity: str | None = None,
+    since: str | None = None,
+    after_id: int | None = None,
+    limit: int = 100,
+    session: Session = Depends(get_session),
+):
+    q = select(AlarmEvent)
+    if site_id:
+        q = q.where(AlarmEvent.site_id == site_id)
+    if severity:
+        q = q.where(AlarmEvent.severity == severity)
+    if since and (ts := parse_ts(since)):
+        q = q.where(AlarmEvent.received_at >= ts)
+    if after_id:
+        q = q.where(AlarmEvent.id > after_id)
+    rows = session.scalars(q.order_by(AlarmEvent.id.desc()).limit(min(limit, 1000))).all()
+    return [_dump(r, ALARM_FIELDS) for r in rows]
+
+
+@router.get("/alarms/{alarm_id}")
+def get_alarm(alarm_id: int, session: Session = Depends(get_session)):
+    row = session.get(AlarmEvent, alarm_id)
+    if not row:
+        raise HTTPException(404)
+    return {**_dump(row, ALARM_FIELDS), "raw": row.raw}
+
+
+@router.get("/alarms-stream")
+async def alarm_stream(request: Request, after_id: int = 0):
+    """Server-sent events: pushes new alarms as they arrive (live view)."""
+
+    async def gen():
+        last = after_id
+        while not await request.is_disconnected():
+            with SessionLocal() as s:
+                rows = s.scalars(select(AlarmEvent).where(AlarmEvent.id > last).order_by(AlarmEvent.id).limit(100)).all()
+                for r in rows:
+                    last = r.id
+                    yield f"data: {json.dumps(_dump(r, ALARM_FIELDS), default=str)}\n\n"
+            yield ": keep-alive\n\n"
+            await asyncio.sleep(2)
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+# -- connections and discovery ---------------------------------------------------
+class DiscoverIn(BaseModel):
+    api_key: str
+    base_url: str | None = None
+
+
+class ConnectionIn(DiscoverIn):
+    name: str = "UniFi account"
+
+
+CONN_FIELDS = ["id", "name", "base_url", "created_at", "last_sync_at", "last_error"]
+
+
+@router.post("/discover")
+def discover_preview(body: DiscoverIn):
+    """Discover consoles and sites for an API key without saving anything."""
+    try:
+        with UnifiClient(body.api_key, body.base_url or get_settings().unifi_api_base) as c:
+            return c.discover()
+    except UnifiApiError as exc:
+        raise HTTPException(status_code=502 if exc.status >= 500 else 400, detail=str(exc))
+
+
+@router.get("/connections")
+def list_connections(session: Session = Depends(get_session)):
+    return [_dump(c, CONN_FIELDS) for c in session.scalars(select(Connection)).all()]
+
+
+@router.post("/connections", status_code=201)
+def create_connection(body: ConnectionIn, session: Session = Depends(get_session)):
+    conn = Connection(
+        name=body.name, api_key_encrypted=encrypt(body.api_key), base_url=body.base_url or get_settings().unifi_api_base
+    )
+    session.add(conn)
+    session.commit()
+    try:
+        found = discover_connection(session, conn)
+    except UnifiApiError as exc:
+        conn.last_error = str(exc)
+        session.commit()
+        found = {"error": str(exc)}
+    return {**_dump(conn, CONN_FIELDS), "discovered": found}
+
+
+@router.delete("/connections/{conn_id}", status_code=204)
+def delete_connection(conn_id: int, session: Session = Depends(get_session)):
+    conn = session.get(Connection, conn_id)
+    if not conn:
+        raise HTTPException(404)
+    for model in (Site, Host):
+        for row in session.scalars(select(model).where(model.connection_id == conn_id)):
+            session.delete(row)
+    session.delete(conn)
+    session.commit()
+
+
+@router.post("/connections/{conn_id}/discover")
+def rediscover(conn_id: int, session: Session = Depends(get_session)):
+    conn = session.get(Connection, conn_id) or _404()
+    try:
+        return discover_connection(session, conn)
+    except UnifiApiError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/connections/{conn_id}/sync")
+def sync_now(conn_id: int, session: Session = Depends(get_session)):
+    conn = session.get(Connection, conn_id) or _404()
+    try:
+        return sync_connection(session, conn)
+    except UnifiApiError as exc:
+        raise HTTPException(400, str(exc))
+
+
+def _404():
+    raise HTTPException(404)
+
+
+# -- hosts, sites, devices -----------------------------------------------------
+@router.get("/hosts")
+def list_hosts(session: Session = Depends(get_session)):
+    rows = session.scalars(select(Host).order_by(Host.name)).all()
+    return [_dump(h, ["id", "connection_id", "name", "type", "ip_address", "firmware_version", "is_online", "last_seen_at"]) for h in rows]
+
+
+SITE_FIELDS = ["id", "unifi_site_id", "host_id", "connection_id", "name", "description", "timezone", "monitored", "last_seen_at"]
+
+
+@router.get("/sites")
+def list_sites(session: Session = Depends(get_session)):
+    rows = session.scalars(select(Site).order_by(Site.name)).all()
+    out = []
+    for s in rows:
+        latest = session.scalars(
+            select(SiteSnapshot).where(SiteSnapshot.site_id == s.id).order_by(SiteSnapshot.ts.desc()).limit(1)
+        ).first()
+        host = session.get(Host, s.host_id) if s.host_id else None
+        out.append(
+            {
+                **_dump(s, SITE_FIELDS),
+                "host_name": host.name if host else None,
+                "latest": None
+                if not latest
+                else _dump(latest, ["ts", "total_devices", "offline_devices", "wifi_clients", "wired_clients",
+                                    "guest_clients", "critical_notifications", "wan_uptime_pct", "isp_name"]),
+            }
+        )
+    return out
+
+
+class SitePatch(BaseModel):
+    monitored: bool
+
+
+@router.patch("/sites/{site_id}")
+def update_site(site_id: str, body: SitePatch, session: Session = Depends(get_session)):
+    site = session.get(Site, site_id) or _404()
+    site.monitored = body.monitored
+    session.commit()
+    return _dump(site, SITE_FIELDS)
+
+
+@router.get("/devices")
+def list_devices(site_id: str | None = None, session: Session = Depends(get_session)):
+    q = select(Device)
+    if site_id:
+        q = q.where(Device.site_id == site_id)
+    rows = session.scalars(q.order_by(Device.name)).all()
+    return [
+        _dump(d, ["id", "host_id", "site_id", "mac", "name", "model", "product_line", "ip", "status", "version",
+                  "update_available", "updated_at"])
+        for d in rows
+    ]
+
+
+@router.get("/stats")
+def stats(session: Session = Depends(get_session)):
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    by_sev = dict(
+        session.execute(
+            select(AlarmEvent.severity, func.count()).where(AlarmEvent.received_at >= since).group_by(AlarmEvent.severity)
+        ).all()
+    )
+    return {
+        "connections": session.scalar(select(func.count()).select_from(Connection)),
+        "hosts": session.scalar(select(func.count()).select_from(Host)),
+        "sites": session.scalar(select(func.count()).select_from(Site)),
+        "monitored_sites": session.scalar(select(func.count()).select_from(Site).where(Site.monitored.is_(True))),
+        "devices": session.scalar(select(func.count()).select_from(Device)),
+        "alarms_24h": sum(by_sev.values()),
+        "alarms_24h_by_severity": by_sev,
+    }
+
+
+# -- agents ------------------------------------------------------------------------
+AGENT_FIELDS = ["id", "name", "description", "provider", "model", "system_prompt", "tools", "mcp_servers", "created_at"]
+RUN_FIELDS = ["id", "agent_id", "provider", "model", "site_id", "window_start", "window_end", "prompt", "status",
+              "output", "tool_calls", "error", "created_at", "finished_at"]
+
+
+class AgentIn(BaseModel):
+    name: str
+    description: str | None = None
+    provider: str = Field(default="anthropic", pattern="^(anthropic|openai|ollama)$")
+    model: str | None = None
+    system_prompt: str
+    tools: list[str] = Field(default_factory=lambda: list(TOOL_NAMES))
+    mcp_servers: list[dict] = Field(default_factory=list)
+
+
+@router.get("/llm/providers")
+def llm_providers():
+    return {"providers": PROVIDERS, "status": provider_status()}
+
+
+@router.get("/agents")
+def list_agents(session: Session = Depends(get_session)):
+    return [_dump(a, AGENT_FIELDS) for a in session.scalars(select(Agent).order_by(Agent.id)).all()]
+
+
+@router.post("/agents", status_code=201)
+def create_agent(body: AgentIn, session: Session = Depends(get_session)):
+    unknown = set(body.tools) - set(TOOL_NAMES)
+    if unknown:
+        raise HTTPException(400, f"unknown tools: {sorted(unknown)}")
+    agent = Agent(**body.model_dump())
+    session.add(agent)
+    session.commit()
+    return _dump(agent, AGENT_FIELDS)
+
+
+class RunIn(BaseModel):
+    site_id: str | None = None
+    hours: int = Field(default=24, ge=1, le=24 * 31)
+    start: str | None = None
+    end: str | None = None
+    provider: str | None = Field(default=None, pattern="^(anthropic|openai|ollama)$")
+    model: str | None = None
+    prompt: str | None = None
+
+
+def _execute_run(run_id: int, agent_id: int, body: RunIn, start: datetime, end: datetime) -> None:
+    with SessionLocal() as s:
+        agent = s.get(Agent, agent_id)
+        run_agent(
+            s, agent, window_start=start, window_end=end, site_id=body.site_id, prompt=body.prompt,
+            provider_name=body.provider, model=body.model, run=s.get(AgentRun, run_id),
+        )
+
+
+@router.post("/agents/{agent_id}/run", status_code=202)
+def start_run(agent_id: int, body: RunIn, background: BackgroundTasks, session: Session = Depends(get_session)):
+    agent = session.get(Agent, agent_id) or _404()
+    end = parse_ts(body.end) or datetime.now(timezone.utc)
+    start = parse_ts(body.start) or end - timedelta(hours=body.hours)
+    run = AgentRun(agent_id=agent.id, provider=body.provider or agent.provider, model=body.model or agent.model,
+                   site_id=body.site_id, window_start=start, window_end=end, prompt=body.prompt or "", status="queued")
+    session.add(run)
+    session.commit()
+    background.add_task(_execute_run, run.id, agent.id, body, start, end)
+    return _dump(run, RUN_FIELDS)
+
+
+@router.get("/runs")
+def list_runs(agent_id: int | None = None, limit: int = 20, session: Session = Depends(get_session)):
+    q = select(AgentRun)
+    if agent_id:
+        q = q.where(AgentRun.agent_id == agent_id)
+    return [_dump(r, RUN_FIELDS) for r in session.scalars(q.order_by(AgentRun.id.desc()).limit(limit)).all()]
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: int, session: Session = Depends(get_session)):
+    run = session.get(AgentRun, run_id) or _404()
+    return _dump(run, RUN_FIELDS)

@@ -42,9 +42,13 @@ class Host(Base):
 
 
 class Site(Base):
+    """A UniFi site. ``id`` is the hub's key, ``<siteId>@<hostId>``: UniFi site IDs are only
+    unique per console (consoles restored from one backup share them)."""
+
     __tablename__ = "sites"
 
-    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    id: Mapped[str] = mapped_column(String(420), primary_key=True)
+    unifi_site_id: Mapped[str] = mapped_column(String(420), index=True)
     host_id: Mapped[str | None] = mapped_column(String(200), index=True)
     connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
     name: Mapped[str | None] = mapped_column(String(200))
@@ -61,7 +65,7 @@ class SiteSnapshot(Base):
     __tablename__ = "site_snapshots"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    site_id: Mapped[str] = mapped_column(String(200), index=True)
+    site_id: Mapped[str] = mapped_column(String(420), index=True)
     host_id: Mapped[str | None] = mapped_column(String(200))
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     total_devices: Mapped[int | None] = mapped_column(Integer)
@@ -84,7 +88,7 @@ class Device(Base):
 
     id: Mapped[str] = mapped_column(String(200), primary_key=True)
     host_id: Mapped[str] = mapped_column(String(200), index=True)
-    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    site_id: Mapped[str | None] = mapped_column(String(420), index=True)
     mac: Mapped[str | None] = mapped_column(String(50), index=True)
     name: Mapped[str | None] = mapped_column(String(200))
     model: Mapped[str | None] = mapped_column(String(100))
@@ -104,7 +108,7 @@ class IspMetric(Base):
     __table_args__ = (UniqueConstraint("site_id", "ts", "interval", name="uq_isp_metric"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    site_id: Mapped[str] = mapped_column(String(200), index=True)
+    site_id: Mapped[str] = mapped_column(String(420), index=True)
     host_id: Mapped[str | None] = mapped_column(String(200))
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     interval: Mapped[str] = mapped_column(String(10), default="5m")
@@ -133,7 +137,7 @@ class AlarmEvent(Base):
     severity: Mapped[str | None] = mapped_column(String(30))
     device_mac: Mapped[str | None] = mapped_column(String(50), index=True)
     device_name: Mapped[str | None] = mapped_column(String(200))
-    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    site_id: Mapped[str | None] = mapped_column(String(420), index=True)
     host_id: Mapped[str | None] = mapped_column(String(200))
     message: Mapped[str | None] = mapped_column(Text)
     link: Mapped[str | None] = mapped_column(Text)
@@ -163,7 +167,7 @@ class AgentRun(Base):
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(30))
     model: Mapped[str | None] = mapped_column(String(100))
-    site_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    site_id: Mapped[str | None] = mapped_column(String(420), index=True)
     window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prompt: Mapped[str] = mapped_column(Text)

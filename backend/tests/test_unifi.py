@@ -5,7 +5,7 @@ from app.security import encrypt
 from app.unifi.client import UnifiApiError, UnifiClient
 from app.unifi.sync import sync_connection
 
-from .fixtures import HOST_ID, SITE_ID, transport
+from .fixtures import HOST_ID, SITE_ID, SITE_KEY, transport
 
 
 def client():
@@ -37,16 +37,16 @@ def test_sync_only_polls_monitored_sites(session):
     first = sync_connection(session, conn, client())
     assert first["sites"] == 2 and first["snapshots"] == 0 and first["devices"] == 0
 
-    session.get(Site, SITE_ID).monitored = True
+    session.get(Site, SITE_KEY).monitored = True
     session.commit()
     res = sync_connection(session, conn, client())
     assert res["snapshots"] == 1 and res["devices"] == 2 and res["isp_metrics"] == 2 and not res["errors"]
 
     snap = session.scalars(select(SiteSnapshot)).one()
     assert (snap.total_devices, snap.offline_devices, snap.wifi_clients, snap.wan_uptime_pct) == (12, 1, 40, 99.5)
-    assert session.get(Device, "dev-2").site_id == SITE_ID
+    assert session.get(Device, "dev-2").site_id == SITE_KEY
     assert session.get(Host, HOST_ID).is_online is True
-    assert session.get(Site, SITE_ID).monitored is True  # preserved across re-sync
+    assert session.get(Site, SITE_KEY).monitored is True  # preserved across re-sync
 
     again = sync_connection(session, conn, client())
     assert again["isp_metrics"] == 0  # no duplicate samples

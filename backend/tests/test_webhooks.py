@@ -25,6 +25,17 @@ def test_map_alarm_manager_payload():
     assert e.source == "unifi-alarm-manager"
 
 
+def test_map_documented_protect_sample():
+    # Sample from UniFi's webhook docs, supplied by Jacques (2026-12-11)
+    sample = {"alarm": {"name": "test post", "sources": [],
+                        "conditions": [{"condition": {"type": "is", "source": "motion"}}],
+                        "triggers": [{"key": "motion", "device": "74ACB99F4E24"}]},
+              "timestamp": 1722526793954}
+    e = map_payload(sample)
+    assert (e.alarm_name, e.event_key, e.device_mac, e.severity) == ("test post", "motion", "74:ac:b9:9f:4e:24", "info")
+    assert e.event_time.isoformat().startswith("2024-08-01T15:39:53")
+
+
 def test_map_legacy_event():
     e = map_payload({"key": "EVT_AP_HighRetry", "msg": "AP Lobby has high TX retries", "ap": "aa:bb:cc:dd:ee:02",
                      "site_id": "site-a", "datetime": "2026-12-11T10:00:00Z", "subsystem": "wlan"})

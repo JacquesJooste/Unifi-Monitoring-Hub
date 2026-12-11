@@ -5,6 +5,7 @@ import httpx
 
 HOST_ID = "HOSTA:123"
 SITE_ID = "site-a"
+SITE_KEY = f"{SITE_ID}@{HOST_ID}"  # hub key for the site
 
 HOSTS_PAGE1 = {"data": [{"id": HOST_ID, "hardwareId": "hw-1", "type": "console", "ipAddress": "203.0.113.10",
                          "reportedState": {"name": "Client A UDM", "hostname": "udm", "version": "4.1.13", "state": "connected"}}],
@@ -42,12 +43,10 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=SITES)
     if path == "/v1/devices":
         return httpx.Response(200, json=DEVICES)
-    if path == "/v1/isp-metrics/5m/query" and request.method == "POST":
-        sites = json.loads(request.content)["sites"]
-        assert all({"hostId", "siteId", "beginTimestamp", "endTimestamp"} <= set(x) for x in sites)
-        requested = {x["siteId"] for x in sites}
-        body = {"data": {"metrics": [m for m in ISP["data"]["metrics"] if m["siteId"] in requested]}, "httpStatusCode": 200}
-        return httpx.Response(200, json=body)
+    if path == "/v1/isp-metrics/5m":
+        # Same siteId on another console must not be mixed in.
+        other = dict(ISP["data"]["metrics"][0], hostId="OTHER:1")
+        return httpx.Response(200, json={"data": ISP["data"]["metrics"] + [other], "httpStatusCode": 200})
     return httpx.Response(404, content=json.dumps({"message": "not found"}))
 
 

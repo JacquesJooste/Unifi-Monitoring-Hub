@@ -12,7 +12,7 @@ from app.unifi.client import UnifiClient
 from app.unifi.sync import sync_connection
 from app.webhooks import map_payload
 
-from .fixtures import SITE_ID, transport
+from .fixtures import SITE_KEY, transport
 
 
 def seed_data(session):
@@ -20,7 +20,7 @@ def seed_data(session):
     session.add(conn)
     session.commit()
     sync_connection(session, conn, UnifiClient("test-key", transport=transport))
-    session.get(Site, SITE_ID).monitored = True
+    session.get(Site, SITE_KEY).monitored = True
     session.commit()
     sync_connection(session, conn, UnifiClient("test-key", transport=transport))
     for i, (name, mac) in enumerate([("Device offline", "AABBCCDDEE02"), ("Device offline", "AABBCCDDEE02"), ("High CPU", None)]):
@@ -37,7 +37,7 @@ def window():
 def test_tools_return_site_data(session):
     seed_data(session)
     start, end = window()
-    t = HubTools(session, start, end, SITE_ID)
+    t = HubTools(session, start, end, SITE_KEY)
     health = t.get_site_health({})
     assert health["latest"]["total_devices"] == 12 and health["site"]["name"] == "Head office"
     stats = t.get_alarm_stats({})
@@ -74,7 +74,7 @@ def test_anthropic_provider_loop(session):
     seed_agents(session, "anthropic")
     agent = session.query(Agent).first()
     start, end = window()
-    run = run_agent(session, agent, window_start=start, window_end=end, site_id=SITE_ID, provider=provider)
+    run = run_agent(session, agent, window_start=start, window_end=end, site_id=SITE_KEY, provider=provider)
     assert run.status == "succeeded" and "Needs attention" in run.output
     assert [c["name"] for c in run.tool_calls] == ["get_site_health", "get_alarm_stats"]
     second = msgs.calls[1]
@@ -104,7 +104,7 @@ def test_openai_compatible_provider_loop(session):
     seed_agents(session, "ollama")
     agent = session.query(Agent).first()
     start, end = window()
-    run = run_agent(session, agent, window_start=start, window_end=end, site_id=SITE_ID, provider=provider)
+    run = run_agent(session, agent, window_start=start, window_end=end, site_id=SITE_KEY, provider=provider)
     assert run.status == "succeeded" and run.output == "One AP offline." and run.provider == "ollama"
     tool_msg = comp.calls[1]["messages"][-1]
     assert tool_msg["role"] == "tool" and json.loads(tool_msg["content"])["count"] == 1

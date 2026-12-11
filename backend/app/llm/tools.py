@@ -64,7 +64,7 @@ class HubTools:
     def list_sites(self, args: dict) -> list[dict]:
         rows = self.s.scalars(select(Site).order_by(Site.name)).all()
         return [
-            {"site_id": r.id, "name": r.name, "host_id": r.host_id, "timezone": r.timezone, "monitored": r.monitored}
+            {"site_id": r.id, "unifi_site_id": r.unifi_site_id, "name": r.name, "host_id": r.host_id, "timezone": r.timezone, "monitored": r.monitored}
             for r in rows
         ]
 

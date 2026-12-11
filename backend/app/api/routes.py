@@ -63,7 +63,7 @@ async def receive_unifi_webhook(
     if not isinstance(payload, dict):
         payload = {"items": payload}
 
-    event = map_payload(payload, site_hint=site, host_hint=host)
+    event = map_payload(payload, site_hint=_resolve_site(session, site, host), host_hint=host)
     # Enrich from the device inventory when the payload only carries a MAC.
     if event.device_mac:
         dev = session.scalars(select(Device).where(Device.mac == event.device_mac)).first()
@@ -79,6 +79,17 @@ async def receive_unifi_webhook(
         existing = session.scalars(select(AlarmEvent).where(AlarmEvent.payload_hash == event.payload_hash)).first()
         return {"id": existing.id if existing else None, "duplicate": True}
     return {"id": event.id, "duplicate": False, "alarm": event.alarm_name, "severity": event.severity}
+
+
+def _resolve_site(session: Session, site: str | None, host: str | None) -> str | None:
+    """Accept either the hub site key or a plain UniFi siteId in ?site=."""
+    if not site or session.get(Site, site):
+        return site
+    q = select(Site).where(Site.unifi_site_id == site)
+    if host:
+        q = q.where(Site.host_id == host)
+    matches = session.scalars(q).all()
+    return matches[0].id if len(matches) == 1 else site
 
 
 ALARM_FIELDS = ["id", "received_at", "event_time", "source", "alarm_name", "event_key", "severity",
@@ -218,7 +229,7 @@ def list_hosts(session: Session = Depends(get_session)):
     return [_dump(h, ["id", "connection_id", "name", "type", "ip_address", "firmware_version", "is_online", "last_seen_at"]) for h in rows]
 
 
-SITE_FIELDS = ["id", "host_id", "connection_id", "name", "description", "timezone", "monitored", "last_seen_at"]
+SITE_FIELDS = ["id", "unifi_site_id", "host_id", "connection_id", "name", "description", "timezone", "monitored", "last_seen_at"]
 
 
 @router.get("/sites")

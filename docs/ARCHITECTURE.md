@@ -62,7 +62,7 @@ The later in-app builder reads the same tables, so nothing is thrown away.
 
 - `connections`: name, encrypted API key, base URL.
 - `hosts`: UniFi consoles discovered per connection (id, name, type, IP, firmware, last seen, raw).
-- `sites`: sites per host (id, name, description, timezone, `monitored` flag, raw).
+- `sites`: sites per host (hub key `<siteId>@<hostId>`, UniFi site ID, name, description, timezone, `monitored` flag, raw).
 - `site_snapshots`: time series of site health per poll (devices total/offline, clients wifi/wired/guest, critical notifications, WAN uptime %, ISP).
 - `devices`: latest device inventory per host (MAC, name, model, product line, status, firmware, update available).
 - `isp_metrics`: ISP latency, packet loss, throughput and uptime samples per site.
@@ -71,14 +71,14 @@ The later in-app builder reads the same tables, so nothing is thrown away.
 
 ## Assumptions and open questions
 
-- **Webhook payload shape**: mapping is a best guess from UniFi Alarm Manager
-  webhooks (`alarm.name`, `alarm.triggers[]`, `timestamp`) with fallbacks for
-  legacy event fields (`key`, `msg`, `subsystem`, `site_id`). The raw payload
-  is always kept, so remapping later loses nothing. A real sample payload will
-  firm this up.
+- **Webhook payload shape**: mapping follows UniFi's documented alarm webhook
+  (`alarm.name`, `alarm.conditions[]`, `alarm.triggers[].key/device`, `timestamp`),
+  verified against the sample in UniFi's docs, with fallbacks for legacy event
+  fields (`key`, `msg`, `subsystem`, `site_id`). The raw payload is always kept.
 - **Devices to sites**: the Site Manager devices endpoint is grouped by host,
   not site. Devices are attached to a site when the host has exactly one site,
   otherwise they stay host-level.
-- **ISP metrics** are fetched with `POST /v1/isp-metrics/5m/query` for monitored sites only (checked against Site Manager API spec v1.0.0).
+- **ISP metrics** come from `GET /v1/isp-metrics/5m?duration=24h` (one call for all sites, filtered to monitored ones). The `POST .../query` variant returned no data for a valid site in live testing.
+- **Site keys**: UniFi site IDs are only unique per console (several consoles in the live account share one), so the hub keys sites as `<siteId>@<hostId>`. Webhook `?site=` accepts either form.
 - **Network API (v11.1.61)**: the detailed layer (clients, device statistics, WANs, networks, Wi-Fi, firewall) is reached through the cloud connector at `/v1/connector/consoles/{hostId}/proxy/network/integration/v1/...` or directly on the console. Its site IDs are not the same as Site Manager site IDs, so the next step maps them per console.
 - Authentication for the hub UI is not in the POC: run it on a trusted network.

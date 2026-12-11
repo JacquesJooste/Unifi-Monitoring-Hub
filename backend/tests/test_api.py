@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.unifi.client import UnifiClient
 
-from .fixtures import SITE_ID, transport
+from .fixtures import SITE_KEY, transport
 
 
 def test_connection_discovery_monitoring_and_sync(monkeypatch):
@@ -14,11 +14,11 @@ def test_connection_discovery_monitoring_and_sync(monkeypatch):
         assert r.status_code == 201 and r.json()["discovered"] == {"hosts": 2, "sites": 2}
         assert "api_key" not in str(c.get("/api/connections").json())
         sites = c.get("/api/sites").json()
-        assert {s["id"] for s in sites} == {SITE_ID, "site-b"}
-        assert c.patch(f"/api/sites/{SITE_ID}", json={"monitored": True}).json()["monitored"] is True
+        assert {s["id"] for s in sites} == {SITE_KEY, "site-b@HOSTB:456"}
+        assert c.patch(f"/api/sites/{SITE_KEY}", json={"monitored": True}).json()["monitored"] is True
         res = c.post(f"/api/connections/{r.json()['id']}/sync").json()
         assert res["snapshots"] == 1
-        site = next(s for s in c.get("/api/sites").json() if s["id"] == SITE_ID)
+        site = next(s for s in c.get("/api/sites").json() if s["id"] == SITE_KEY)
         assert site["latest"]["wifi_clients"] == 40 and site["host_name"] == "Client A UDM"
         stats = c.get("/api/stats").json()
         assert stats["monitored_sites"] == 1 and stats["devices"] == 2
@@ -26,7 +26,10 @@ def test_connection_discovery_monitoring_and_sync(monkeypatch):
         # Webhook alarms carrying only a MAC are enriched from the inventory
         c.post("/api/webhooks/unifi/tok", json={"alarm": {"name": "AP offline", "triggers": [{"device": "AABBCCDDEE02"}]}})
         alarm = c.get("/api/alarms").json()[0]
-        assert (alarm["device_name"], alarm["site_id"]) == ("Lobby AP", SITE_ID)
+        assert (alarm["device_name"], alarm["site_id"]) == ("Lobby AP", SITE_KEY)
+        # A plain UniFi siteId in ?site= resolves to the hub's site key
+        c.post("/api/webhooks/unifi/tok?site=site-a", json={"alarm": {"name": "Motion", "triggers": [{"key": "motion"}]}, "timestamp": 1})
+        assert c.get("/api/alarms").json()[0]["site_id"] == SITE_KEY
 
 
 def test_agents_seeded_and_run_endpoint(monkeypatch):

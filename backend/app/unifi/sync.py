@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -40,6 +40,11 @@ def norm_mac(mac: Any) -> str | None:
     if len(hexchars) != 12:
         return mac.lower()
     return ":".join(hexchars[i : i + 2] for i in range(0, 12, 2)).lower()
+
+
+def site_key(host_id: str | None, site_id: str) -> str:
+    """Hub-wide site key. UniFi site IDs are only unique within one console."""
+    return f"{site_id}@{host_id}" if host_id else site_id
 
 
 def _num(value: Any) -> float | None:
@@ -88,7 +93,9 @@ def upsert_sites(session: Session, conn: Connection, sites: list[dict]) -> list[
     rows = []
     for s in sites:
         meta = s.get("meta") or {}
-        row = session.get(Site, s["siteId"]) or Site(id=s["siteId"], connection_id=conn.id, monitored=False)
+        key = site_key(s.get("hostId"), s["siteId"])
+        row = session.get(Site, key) or Site(id=key, connection_id=conn.id, monitored=False)
+        row.unifi_site_id = s["siteId"]
         row.connection_id = conn.id
         row.host_id = s.get("hostId")
         row.name = site_display_name(s)
@@ -107,7 +114,7 @@ def snapshot_from_site(s: dict) -> SiteSnapshot:
     pct = stats.get("percentages") or {}
     isp = stats.get("ispInfo") or {}
     return SiteSnapshot(
-        site_id=s["siteId"],
+        site_id=site_key(s.get("hostId"), s["siteId"]),
         host_id=s.get("hostId"),
         ts=utcnow(),
         total_devices=_int(counts.get("totalDevice")),
@@ -152,11 +159,13 @@ def upsert_devices(session: Session, device_groups: list[dict], site_by_host: di
     return n
 
 
-def store_isp_metrics(session: Session, metric_sets: list[dict], site_ids: set[str], interval: str = "5m") -> int:
+def store_isp_metrics(session: Session, metric_sets: list[dict], site_keys: set[str], interval: str = "5m") -> int:
     n = 0
     for m in metric_sets:
-        site_id = m.get("siteId")
-        if site_id not in site_ids:
+        if not m.get("siteId"):
+            continue
+        site_id = site_key(m.get("hostId"), m["siteId"])
+        if site_id not in site_keys:
             continue
         existing = set(
             session.scalars(select(IspMetric.ts).where(IspMetric.site_id == site_id, IspMetric.interval == interval))
@@ -222,7 +231,7 @@ def sync_connection(session: Session, conn: Connection, client: UnifiClient | No
 
         monitored = {r.id for r in site_rows if r.monitored}
         for s in sites:
-            if s["siteId"] in monitored:
+            if site_key(s.get("hostId"), s["siteId"]) in monitored:
                 session.add(snapshot_from_site(s))
                 result["snapshots"] += 1
 
@@ -241,15 +250,9 @@ def sync_connection(session: Session, conn: Connection, client: UnifiClient | No
                 result["errors"].append(f"devices: {exc}")
 
             try:
-                end = datetime.now(timezone.utc).replace(microsecond=0)
-                begin = end - timedelta(hours=24)
-                wanted = [
-                    {"hostId": r.host_id, "siteId": r.id,
-                     "beginTimestamp": begin.isoformat().replace("+00:00", "Z"),
-                     "endTimestamp": end.isoformat().replace("+00:00", "Z")}
-                    for r in site_rows if r.monitored and r.host_id
-                ]
-                metrics = client.query_isp_metrics(wanted, "5m")
+                # The GET returns every site the key can see in one call. (The POST /query
+                # variant returned no data for a valid site in live testing, 2026-12-11.)
+                metrics = client.isp_metrics("5m", "24h")
                 result["isp_metrics"] = store_isp_metrics(session, metrics, monitored)
             except Exception as exc:
                 log.warning("ISP metrics sync failed: %s", exc)

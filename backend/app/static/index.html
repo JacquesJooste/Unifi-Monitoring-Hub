@@ -210,8 +210,8 @@ async function loadSetup() {
   $("#conn-rows").innerHTML = conns.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.last_sync_at)}</td>
     <td>${c.last_error ? `<span class="err">${esc(c.last_error)}</span>` : "ok"}</td>
     <td><button class="btn secondary" onclick="syncConn(${c.id}, this)">Sync now</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">None yet.</td></tr>`;
-  $("#site-rows").innerHTML = SITES.map((x) => `<tr><td><input type="checkbox" ${x.monitored ? "checked" : ""} onchange="toggleSite('${esc(x.id)}', this.checked)"></td>
-    <td>${esc(x.name)}</td><td>${esc(x.host_name || "")}</td><td>${esc(x.timezone || "")}</td><td class="muted">${esc(x.id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No sites discovered yet.</td></tr>`;
+  $("#site-rows").innerHTML = SITES.map((x) => `<tr><td><input type="checkbox" ${x.monitored ? "checked" : ""} onchange="toggleSite(${esc(JSON.stringify(x.id))}, this.checked)"></td>
+    <td>${esc(x.name)}</td><td>${esc(x.host_name || "")}</td><td>${esc(x.timezone || "")}</td><td class="muted">${esc(x.unifi_site_id)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No sites discovered yet.</td></tr>`;
 }
 async function toggleSite(id, on) { await api("/api/sites/" + encodeURIComponent(id), {method: "PATCH", body: JSON.stringify({monitored: on})}); await loadOverview(); }
 async function syncConn(id, btn) {

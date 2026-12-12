@@ -75,24 +75,6 @@ The later in-app builder reads the same tables, so nothing is thrown away.
   (`alarm.name`, `alarm.conditions[]`, `alarm.triggers[].key/device`, `timestamp`),
   verified against the sample in UniFi's docs, with fallbacks for legacy event
   fields (`key`, `msg`, `subsystem`, `site_id`). The raw payload is always kept.
-- **Observed Network webhook**: `High Internet Traffic Detected` has a flat
-  `name`, `message`, `app`, `deviceEventClassId`, numeric `severity`, `version`,
-  `alarm_id` and `parameters`. Observed parameters include `UNIFIcategory`,
-  `UNIFIhost`, device MAC/name/model/IP/version, client alias/hostname/IP/MAC,
-  reporting period, link speed, network name/subnet/VLAN, and `UNIFIutcTime`.
-  The mapper uses the device MAC/name and UTC time; all other fields remain in
-  the raw payload. The host name is not assumed to be a host ID, and numeric
-  severity meanings are not yet verified (text-based inference is used).
-  This is one observed event, not a complete catalogue of webhook groups.
-- **Investigation cases**: server-stored cases contain user-edited text, images
-  and evidence snapshots. A revision prevents accidental overwrites by another
-  editor. Hub-native site cards, alarms (with raw webhook and local comments)
-  and AI runs can be added; Grafana panels require manual screenshots. Cases
-  and comments inherit the hub's trusted-network/no-authentication assumption.
-- **Chat direction**: a global, persistent-in-navigation chat panel can reuse
-  the current agent-run API and conversation state. Context selection and an
-  explicit indication of data sent to the chosen provider should precede
-  adding page- or alarm-specific context; it is not implemented yet.
 - **Devices to sites**: the Site Manager devices endpoint is grouped by host,
   not site. Devices are attached to a site when the host has exactly one site,
   otherwise they stay host-level.

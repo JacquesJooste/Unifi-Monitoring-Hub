@@ -189,8 +189,11 @@ CASE_FIELDS = ["id", "title", "labels", "blocks", "revision", "created_at", "upd
 
 @router.get("/cases")
 def list_cases(session: Session = Depends(get_session)):
-    return [_dump(c, ["id", "title", "revision", "updated_at"])
-            for c in session.scalars(select(InvestigationCase).order_by(InvestigationCase.updated_at.desc())).all()]
+    rows = session.execute(
+        select(InvestigationCase.id, InvestigationCase.title, InvestigationCase.revision, InvestigationCase.updated_at)
+        .order_by(InvestigationCase.updated_at.desc())
+    ).mappings().all()
+    return [dict(row) for row in rows]
 
 
 @router.post("/cases", status_code=201)

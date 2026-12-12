@@ -145,27 +145,6 @@ class AlarmEvent(Base):
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class AlarmComment(Base):
-    __tablename__ = "alarm_comments"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    alarm_id: Mapped[int] = mapped_column(ForeignKey("alarm_events.id", ondelete="CASCADE"), index=True)
-    text: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class InvestigationCase(Base):
-    __tablename__ = "investigation_cases"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(200))
-    labels: Mapped[str] = mapped_column(Text, default="")
-    blocks: Mapped[list] = mapped_column(JSON, default=list)
-    revision: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
 class Agent(Base):
     __tablename__ = "agents"
 

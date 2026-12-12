@@ -43,6 +43,27 @@ def test_map_legacy_event():
     assert e.source == "wlan"
 
 
+def test_map_flat_network_webhook_parameters():
+    sample = {
+        "app": "network", "name": "High Internet Traffic Detected",
+        "message": "Client total data over the last 24 hours exceeds 10 GB.", "severity": 4,
+        "parameters": {
+            "UNIFIcategory": "Client Devices", "UNIFIhost": "Example console",
+            "UNIFIdeviceMac": "74:83:c2:00:00:01", "UNIFIdeviceName": "Example switch",
+            "UNIFIclientMac": "00:d8:61:00:00:02", "UNIFIutcTime": "2026-12-11T23:30:43.097Z",
+        },
+    }
+    event = map_payload(sample)
+    assert event.alarm_name == sample["name"]
+    assert event.device_mac == "74:83:c2:00:00:01"
+    assert event.device_name == "Example switch"
+    assert event.event_time.isoformat().startswith("2026-12-11T23:30:43")
+    assert event.host_id is None
+    assert event.severity == "warning"
+    assert event.raw == sample
+    assert map_payload({"name": "Other", "parameters": "unexpected"}).device_mac is None
+
+
 def test_webhook_endpoint_stores_and_dedupes():
     with TestClient(app) as c:
         assert c.post("/api/webhooks/unifi/wrong", json=ALARM).status_code == 404

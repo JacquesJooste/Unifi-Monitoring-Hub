@@ -12,12 +12,16 @@ os.environ.update(
 
 import pytest  # noqa: E402
 
+from sqlalchemy import text  # noqa: E402
+
 from app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def fresh_db():
     Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
     init_db()
     yield
 

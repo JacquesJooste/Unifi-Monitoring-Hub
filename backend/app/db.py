@@ -1,8 +1,9 @@
 import logging
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -70,11 +71,37 @@ def wait_for_db(attempts: int | None = None, delay: float = 2.0) -> None:
             raise RuntimeError(f"Database not reachable after {i} attempts: {reason}") from exc
 
 
+MIGRATIONS = Path(__file__).resolve().parent.parent / "alembic.ini"
+# Revision matching the schema that the proof of concept created with create_all().
+BASELINE_REVISION = "0001"
+
+
+def run_migrations() -> None:
+    """Bring the schema up to date with Alembic.
+
+    Databases created before migrations existed have tables but no ``alembic_version``:
+    they are stamped at the baseline first, so their data is kept and only newer
+    migrations run.
+    """
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(MIGRATIONS))
+    cfg.set_main_option("script_location", str(MIGRATIONS.parent / "migrations"))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        tables = set(inspect(conn).get_table_names())
+        if "alembic_version" not in tables and "alarm_events" in tables:
+            log.info("existing database without migration history: stamping baseline %s", BASELINE_REVISION)
+            command.stamp(cfg, BASELINE_REVISION)
+        command.upgrade(cfg, "head")
+
+
 def init_db() -> None:
     from . import models  # noqa: F401  (registers tables)
 
     wait_for_db()
-    Base.metadata.create_all(engine)
+    run_migrations()
 
 
 def get_session() -> Iterator[Session]:

@@ -1,7 +1,17 @@
+# UniFi Monitoring Hub: self-hosted production stack.
+# Configure everything in .env (see .env.example), then: docker compose up -d --build
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-hub}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -20,7 +30,9 @@ services:
 
   hub:
     build: ./backend
+    image: unifi-monitoring-hub:latest
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       # Built into a URL inside the app, so passwords with @ / # % etc. are safe.
@@ -36,14 +48,20 @@ services:
   grafana:
     image: grafana/grafana-oss:11.3.0
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-hub}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SECURITY_ALLOW_EMBEDDING: "true"
-      # POC: anonymous read-only viewing so the hub can embed dashboards. Turn off for production.
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      # Read-only anonymous viewing lets the hub embed dashboards without a second sign-in.
+      # Viewers can only see dashboards; Grafana's database role is read-only too.
+      # Set GRAFANA_ANONYMOUS=false to require a Grafana login instead.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-true}
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/unifi-site-overview.json
     volumes:
       - grafana:/var/lib/grafana
@@ -52,7 +70,8 @@ services:
     ports:
       - "${GRAFANA_PORT:-3000}:3000"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   # Optional local LLM: docker compose --profile ollama up -d, then
   # docker compose exec ollama ollama pull qwen3
@@ -60,6 +79,7 @@ services:
     image: ollama/ollama:latest
     profiles: ["ollama"]
     restart: unless-stopped
+    logging: *logging
     volumes:
       - ollama:/root/.ollama
 

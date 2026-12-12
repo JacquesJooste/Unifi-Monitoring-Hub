@@ -147,7 +147,7 @@ def test_openai_responses_tool_loop_preserves_reasoning_and_call_ids():
     assert result.text == "One AP offline."
     assert result.tool_calls[0].arguments == {"status": "offline"}
     assert responses.calls[0]["instructions"] == "Be useful"
-    assert responses.calls[0]["tools"] == [{"type": "function", "name": "get_devices", "description": "Get devices", "parameters": tool.parameters}]
+    assert responses.calls[0]["tools"] == [{"type": "function", "name": "get_devices", "description": "Get devices", "parameters": tool.parameters, "strict": False}]
     sent = responses.calls[1]["input"]
     assert sent[1]["type"] == "reasoning" and sent[2]["id"] == "fc1"
     assert sent[3]["call_id"] == "call1" and json.loads(sent[3]["output"]) == {"status": "offline"}

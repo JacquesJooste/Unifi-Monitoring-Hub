@@ -8,10 +8,11 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import __version__
 from ..config import get_settings
 from ..db import SessionLocal, get_session
 from ..llm.agent import run_agent
@@ -32,8 +33,13 @@ def _dump(obj, fields: list[str]) -> dict:
 
 # -- meta ----------------------------------------------------------------------
 @router.get("/health")
-def health():
-    return {"status": "ok"}
+def health(session: Session = Depends(get_session)):
+    """Liveness and database check, used by the container health check. Open without sign-in."""
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "database unavailable")
+    return {"status": "ok", "version": __version__}
 
 
 @router.get("/config")
@@ -43,6 +49,8 @@ def config():
         "grafana_url": s.grafana_public_url,
         "webhook_path": "/api/webhooks/unifi/<WEBHOOK_TOKEN>",
         "poll_interval_seconds": s.poll_interval_seconds,
+        "version": __version__,
+        "warnings": s.problems(),
         "providers": provider_status(),
         "tools": TOOL_NAMES,
     }

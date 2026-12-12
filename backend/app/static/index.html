@@ -55,7 +55,7 @@
 </head>
 <body>
 <header>
-  <h1>UniFi Monitoring Hub</h1>
+  <h1>UniFi Monitoring Hub</h1><span class="muted" id="version"></span>
   <nav id="nav">
     <button data-tab="overview" class="active">Overview</button>
     <button data-tab="alarms">Live alarms</button>
@@ -127,6 +127,7 @@
   </section>
 
   <section id="setup">
+    <div class="card err" id="config-warnings" hidden></div>
     <div class="cards">
       <div class="card">
         <h2>Add a UniFi account</h2>
@@ -566,6 +567,10 @@ $("#alarm-rows").addEventListener("click", async (event) => {
 
 async function loadSetup() {
   $("#webhook-url").textContent = location.origin + CONFIG.webhook_path;
+  if (CONFIG.warnings?.length) {
+    $("#config-warnings").hidden = false;
+    $("#config-warnings").innerHTML = "<b>Check your .env:</b><ul>" + CONFIG.warnings.map((w) => `<li>${esc(w)}</li>`).join("") + "</ul>";
+  }
   const conns = await api("/api/connections");
   $("#conn-rows").innerHTML = conns.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.last_sync_at)}</td>
     <td>${c.last_error ? `<span class="err">${esc(c.last_error)}</span>` : "ok"}</td>
@@ -597,7 +602,7 @@ $("#btn-save").onclick = async () => {
 };
 
 async function refresh() { await loadOverview(); await loadSetup(); }
-(async () => { CONFIG = await api("/api/config"); await refresh(); await loadCases(); loadAlarms(); loadAgents(); setInterval(loadOverview, 60000); })();
+(async () => { CONFIG = await api("/api/config"); $("#version").textContent = "v" + CONFIG.version; await refresh(); await loadCases(); loadAlarms(); loadAgents(); setInterval(loadOverview, 60000); })();
 </script>
 </body>
 </html>

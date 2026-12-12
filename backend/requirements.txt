@@ -8,3 +8,4 @@ apscheduler>=3.10,<4
 cryptography>=43
 anthropic>=2.20
 openai>=3.0
+alembic>=1.14

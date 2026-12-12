@@ -1,135 +1,145 @@
 /*
- * Design tokens. Every colour, font, radius and spacing value in the UI comes from here,
- * so applying a brand guide means editing this file (and the logo), not the components.
+ * Elevate Living design tokens (brand guide, December 2026).
+ * Every colour, font, radius and spacing value in the UI comes from here.
+ * Values marked "app" are set for this interface; the guide doesn't define them.
  */
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource/crimson-pro/600.css";
+
 :root {
-  /* Brand */
-  --brand: #2563eb;
-  --brand-strong: #1d4ed8;
-  --brand-soft: #dbeafe;
-  --on-brand: #ffffff;
+  /* Neutral scale: a faint purple undertone so even greys feel like the brand */
+  --neutral-0: #ffffff;
+  --neutral-50: #f8f7f9;
+  --neutral-100: #f1eff4;
+  --neutral-200: #e4e1e8;
+  --neutral-400: #8a8491;
+  --neutral-600: #635d6b;
+  --neutral-800: #251c28;
+  --neutral-900: #141315;
 
-  /* Type */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Brand and supporting colours */
+  --purple: #53207c;
+  --purple-light: #a595b7;
+  --plum: #380d3d;          /* logo badge and print only */
+  --slate: #6a7299;         /* charts and illustrations only */
+  --grey-blue: #7c9292;     /* charts and illustrations only */
+  --grey: #8d8d8d;
+
+  /* Roles (light is the default face of the brand) */
+  --surface: var(--neutral-0);
+  --surface-subtle: var(--neutral-50);
+  --surface-tint: var(--neutral-100);
+  --border: var(--neutral-200);
+  --border-control: var(--neutral-400);
+  --ink: var(--neutral-900);
+  --ink-heading: var(--neutral-800);
+  --ink-muted: var(--neutral-600);
+  --accent: var(--purple);
+  --accent-strong: #431966;  /* app: hover/pressed accent */
+  --accent-subtle: #f1ebf6;
+  --on-accent: var(--neutral-0);
+  --link: #463385;
+  --page: var(--surface);
+
+  /* Status (app): needed to rank issues; muted so purple stays the accent */
+  --critical: #b42318;
+  --critical-soft: #fbeae8;
+  --warning: #a15c07;
+  --warning-soft: #fbf1e1;
+  --ok: #2f6f4e;
+  --ok-soft: #e7f2ec;
+  --info: var(--neutral-600);
+  --info-soft: var(--neutral-100);
+
+  /* Chart series: accent first, then the supporting colours */
+  --series-1: var(--purple);
+  --series-2: var(--slate);
+  --series-3: var(--grey-blue);
+  --series-4: var(--purple-light);
+  --series-5: var(--link);
+  --series-6: var(--neutral-600);
+  --series-7: var(--grey);
+  --series-8: var(--plum);
+
+  /* Type: Crimson Pro semibold for headings, Inter for everything else */
+  --font-serif: "Crimson Pro", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
-  --text-2xl: 26px;
-  --text-3xl: 34px;
+  --text-display: 56px;
+  --text-h1: 40px;
+  --text-h2: 28px;
+  --text-h3: 20px;
+  --text-body-lg: 18px;
+  --text-body: 15px;
+  --text-small: 13px;
+  --text-caption: 12px;
+  /* app aliases used by components */
+  --text-xs: var(--text-caption);
+  --text-sm: var(--text-small);
+  --text-md: var(--text-body);
+  --text-lg: 17px;
+  --text-xl: var(--text-h3);
+  --text-2xl: var(--text-h2);
+  --text-3xl: 36px;
 
-  /* Space, shape, depth */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
-  --shadow-md: 0 4px 16px rgb(15 23 42 / 0.08);
+  /* Spacing: brand scale for sections, app gaps for component internals */
+  --space-half: 4px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 56px;
+  --space-5: 96px;
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --gap-6: 32px;
 
-  /* Surfaces (light) */
-  --bg: #f4f6fa;
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --line: #e2e8f0;
-  --line-strong: #cbd5e1;
-  --text: #0f172a;
-  --text-2: #475569;
-  --text-3: #64748b;
+  /* Shape: hairlines, no shadows */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-pill: 9999px;
+  --rule-hairline: 1px;
+  --rule-heavy: 8px;
+  --shadow-sm: none;
+  --shadow-md: 0 8px 32px rgb(20 19 21 / 0.12); /* app: only for floating sheets and menus */
 
-  /* Status: the same four meanings everywhere (badges, charts, priority list) */
-  --critical: #dc2626;
-  --critical-soft: #fee2e2;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
-  --ok: #16a34a;
-  --ok-soft: #dcfce7;
-  --info: #64748b;
-  --info-soft: #f1f5f9;
-
-  /* Chart series, in order */
-  --series-1: #2563eb;
-  --series-2: #0d9488;
-  --series-3: #9333ea;
-  --series-4: #ea580c;
-  --series-5: #0891b2;
-  --series-6: #db2777;
-  --series-7: #65a30d;
-  --series-8: #475569;
-
-  --nav-width: 232px;
-  --header-height: 56px;
+  --nav-width: 248px;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --brand: #3b82f6;
-    --brand-strong: #60a5fa;
-    --brand-soft: #172554;
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-2: #0f172a;
-    --line: #1f2a3d;
-    --line-strong: #334155;
-    --text: #e5e9f0;
-    --text-2: #a5b0c2;
-    --text-3: #7c889b;
-    --critical: #f87171;
-    --critical-soft: #3b1219;
-    --warning: #fbbf24;
-    --warning-soft: #3a2a0a;
-    --ok: #4ade80;
-    --ok-soft: #0f2e1c;
-    --info: #94a3b8;
-    --info-soft: #1e293b;
-    --series-1: #60a5fa;
-    --series-2: #2dd4bf;
-    --series-3: #c084fc;
-    --series-4: #fb923c;
-    --series-5: #22d3ee;
-    --series-6: #f472b6;
-    --series-7: #a3e635;
-    --series-8: #94a3b8;
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-md: 0 4px 16px rgb(0 0 0 / 0.35);
-    color-scheme: dark;
-  }
-}
-
+/* Dark: a neutral charcoal, not plum. Used when chosen in the app. */
 :root[data-theme="dark"] {
-  --brand: #3b82f6;
-  --brand-strong: #60a5fa;
-  --brand-soft: #172554;
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-2: #0f172a;
-  --line: #1f2a3d;
-  --line-strong: #334155;
-  --text: #e5e9f0;
-  --text-2: #a5b0c2;
-  --text-3: #7c889b;
-  --critical: #f87171;
-  --critical-soft: #3b1219;
-  --warning: #fbbf24;
-  --warning-soft: #3a2a0a;
-  --ok: #4ade80;
-  --ok-soft: #0f2e1c;
-  --info: #94a3b8;
-  --info-soft: #1e293b;
-  --series-1: #60a5fa;
-  --series-2: #2dd4bf;
-  --series-3: #c084fc;
-  --series-4: #fb923c;
-  --series-5: #22d3ee;
-  --series-6: #f472b6;
-  --series-7: #a3e635;
-  --series-8: #94a3b8;
+  --surface: var(--neutral-900);
+  --surface-subtle: #1c1a1f;
+  --surface-tint: #252229;
+  --border: #33303a;
+  --border-control: #7a7482;
+  --ink: #f3f1f5;
+  --ink-heading: var(--neutral-0);
+  --ink-muted: #a59fad;
+  --accent: var(--purple-light);
+  --accent-strong: #b8abc7;
+  --accent-subtle: #2a2033;
+  --on-accent: var(--neutral-900);
+  --link: #b7a8e0;
+  --critical: #f08a80;
+  --critical-soft: #3a1c1a;
+  --warning: #e3b061;
+  --warning-soft: #352915;
+  --ok: #7cc39c;
+  --ok-soft: #17291f;
+  --info: #a59fad;
+  --info-soft: #252229;
+  --series-1: var(--purple-light);
+  --series-2: #7d93d1;
+  --series-3: #8ec2b6;
+  --series-4: #b7a8e0;
+  --series-5: #d1c6dd;
+  --series-6: #a59fad;
+  --series-7: var(--grey);
+  --series-8: #7c6a8c;
+  --shadow-md: 0 8px 32px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }

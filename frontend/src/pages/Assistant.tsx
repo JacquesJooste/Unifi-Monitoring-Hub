@@ -138,7 +138,7 @@ export default function Assistant() {
               {msgs.map((m, i) => <div key={i} className={`bubble ${m.role}`}>{m.role === "assistant" ? <Markdown text={m.content} /> : m.content}</div>)}
               {busy && msgs.length > 0 && <div className="row muted small"><Spinner />{status}</div>}
             </div>
-            <form onSubmit={ask} className="row" style={{ padding: 16, borderTop: "1px solid var(--line)" }}>
+            <form onSubmit={ask} className="row" style={{ padding: 16, borderTop: "1px solid var(--border)" }}>
               <textarea rows={2} className="grow" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask about outages, ISP quality, noisy devices…" aria-label="Question"
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} />
               <button className="btn" type="submit" disabled={busy || !question.trim()} aria-label="Send"><Send aria-hidden /></button>

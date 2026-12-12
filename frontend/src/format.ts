@@ -2,7 +2,9 @@ const parse = (t: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + "
 
 export function when(t: string | null | undefined): string {
   if (!t) return "–";
-  return parse(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  // Brand style: 15 September 2025, 14:05
+  const d = parse(t);
+  return `${d.toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" })}, ${d.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
 export function ago(t: string | null | undefined): string {
@@ -17,7 +19,7 @@ export function ago(t: string | null | undefined): string {
 export function num(v: number | null | undefined, decimals?: number): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "–";
   const d = decimals ?? (Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : Math.abs(v) >= 10 ? 1 : 2);
-  return v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  return v.toLocaleString("en-GB", { maximumFractionDigits: d, minimumFractionDigits: 0 });
 }
 
 export function severityLevel(s: string | null | undefined): "critical" | "warning" | "info" {

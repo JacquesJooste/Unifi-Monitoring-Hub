@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M7 17h4l3-7 4 13 3-6h4" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Elevate Living">
+  <!-- Interim badge drawn from the brand guide's description. Replace with the official logo file (same name). -->
+  <circle cx="32" cy="32" r="32" fill="#380d3d"/>
+  <text x="32" y="41" text-anchor="middle" font-family="'Crimson Pro', Georgia, serif" font-weight="600" font-size="26" letter-spacing="1" fill="#ffffff">EL</text>
+</svg>

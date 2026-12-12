@@ -36,6 +36,8 @@ def _make_engine(url: URL):
     kwargs = {"pool_pre_ping": True}
     if url.get_backend_name() == "sqlite":
         kwargs["connect_args"] = {"check_same_thread": False}
+    elif url.get_backend_name() == "postgresql":
+        kwargs["connect_args"] = {"connect_timeout": 2}
     return create_engine(url, **kwargs)
 
 
@@ -46,6 +48,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 def wait_for_db(attempts: int | None = None, delay: float = 2.0) -> None:
     """Retry until the database accepts connections, with a clear message if it never does."""
     attempts = attempts or get_settings().db_connect_attempts
+    deadline = time.monotonic() + 60
     for i in range(1, attempts + 1):
         try:
             with engine.connect() as conn:
@@ -59,10 +62,12 @@ def wait_for_db(attempts: int | None = None, delay: float = 2.0) -> None:
                     "start, the database volume still has the old one: restore the old value, or reset "
                     "the volume with `docker compose down -v` (this deletes stored hub data)."
                 ) from exc
-            if i == attempts:
-                raise RuntimeError(f"Database not reachable after {attempts} attempts: {reason}") from exc
-            log.warning("database not ready (attempt %s/%s): %s", i, attempts, reason)
-            time.sleep(delay)
+            if i < attempts and time.monotonic() + delay < deadline:
+                log.warning("database not ready (attempt %s/%s): %s", i, attempts, reason)
+                time.sleep(delay)
+                if time.monotonic() < deadline:
+                    continue
+            raise RuntimeError(f"Database not reachable after {i} attempts: {reason}") from exc
 
 
 def init_db() -> None:

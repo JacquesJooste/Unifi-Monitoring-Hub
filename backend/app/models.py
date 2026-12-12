@@ -166,6 +166,21 @@ class InvestigationCase(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Dashboard(Base):
+    """A native dashboard: a grid of widgets, each with its own queries and chart options."""
+
+    __tablename__ = "dashboards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    widgets: Mapped[list] = mapped_column(JSON, default=list)
+    # Templates ship with the hub and are refreshed on upgrade; copy one to customise it.
+    template_key: Mapped[str | None] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Agent(Base):
     __tablename__ = "agents"
 

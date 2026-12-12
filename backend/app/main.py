@@ -4,8 +4,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
@@ -13,6 +13,7 @@ from . import __version__
 from .api.routes import router
 from .auth import BasicAuthMiddleware
 from .config import get_settings
+from .dashboards.templates import seed_templates
 from .db import SessionLocal, init_db
 from .llm.agent import seed_agents
 from .models import Connection
@@ -32,7 +33,7 @@ class _SkipHealthChecks(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_SkipHealthChecks())
-STATIC = Path(__file__).parent / "static"
+ROOT = Path(__file__).resolve().parent
 
 
 def bootstrap() -> None:
@@ -43,6 +44,7 @@ def bootstrap() -> None:
     init_db()
     with SessionLocal() as session:
         seed_agents(session, s.default_llm_provider)
+        seed_templates(session)
         if s.unifi_api_key and not session.scalars(select(Connection)).first():
             conn = Connection(name="Default (from env)", api_key_encrypted=encrypt(s.unifi_api_key), base_url=s.unifi_api_base)
             session.add(conn)
@@ -73,9 +75,35 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="UniFi Monitoring Hub", version=__version__, lifespan=lifespan)
 app.add_middleware(BasicAuthMiddleware)
 app.include_router(router)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-@app.get("/", include_in_schema=False)
-def index():
-    return FileResponse(STATIC / "index.html")
+def _web_dir() -> Path | None:
+    """The built front end: /srv/web in the container, ../frontend/dist in a checkout."""
+    configured = get_settings().web_dir
+    for candidate in ([Path(configured)] if configured else []) + [ROOT.parent / "web", ROOT.parent.parent / "frontend" / "dist"]:
+        if (candidate / "index.html").is_file():
+            return candidate
+    return None
+
+
+WEB = _web_dir()
+NOT_BUILT = """<!doctype html><title>UniFi Monitoring Hub</title><body style="font-family:system-ui;padding:2rem">
+<h1>UniFi Monitoring Hub</h1><p>The API is running, but the web interface has not been built.
+Run <code>npm ci &amp;&amp; npm run build</code> in <code>frontend/</code>, or use <code>docker compose up -d --build</code>.</p>
+<p><a href="/docs">API documentation</a></p></body>"""
+
+if WEB and (WEB / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def spa(path: str):
+    """Serve the single-page app: real files where they exist, otherwise index.html for client-side routes."""
+    if path.startswith("api/"):
+        raise HTTPException(404)
+    if WEB is None:
+        return HTMLResponse(NOT_BUILT)
+    target = (WEB / path).resolve()
+    if path and target.is_file() and target.is_relative_to(WEB.resolve()):
+        return FileResponse(target)
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})

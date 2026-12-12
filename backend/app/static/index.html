@@ -472,14 +472,28 @@ $("#case-image").onchange = (event) => {
   if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
     caseStatus("Choose a PNG, JPEG, GIF or WebP image no larger than 2 MB.", true); return;
   }
+  if (caseBusy) { caseStatus("A case operation is in progress. Select the image again when it finishes.", true); return; }
   const caseId = activeCase.id, reader = new FileReader();
-  reader.onload = () => {
-    if (!activeCase || activeCase.id !== caseId) { caseStatus("Image not added: active case changed.", true); return; }
-    collectCase(); activeCase.blocks.push({kind:"image", title:file.name, group:"", content:reader.result});
-    caseDirty = true; renderCase(); caseStatus("Unsaved changes.");
+  caseBusy = true;
+  $("#case-fields").inert = true;
+  $("#case-select").disabled = true;
+  $("#case-new").disabled = true;
+  const finishRead = () => {
+    caseBusy = false;
+    $("#case-fields").inert = false;
+    $("#case-select").disabled = false;
+    $("#case-new").disabled = false;
   };
-  reader.onerror = () => caseStatus("Could not read the image.", true);
-  reader.readAsDataURL(file);
+  reader.onload = () => {
+    try {
+      if (!activeCase || activeCase.id !== caseId) { caseStatus("Image not added: active case changed.", true); return; }
+      collectCase(); activeCase.blocks.push({kind:"image", title:file.name, group:"", content:reader.result});
+      caseDirty = true; renderCase(); caseStatus("Unsaved changes.");
+    } finally { finishRead(); }
+  };
+  reader.onerror = () => { finishRead(); caseStatus("Could not read the image.", true); };
+  try { reader.readAsDataURL(file); }
+  catch (e) { finishRead(); caseStatus("Could not read the image: " + e.message, true); }
 };
 $("#case-blocks").onclick = (event) => {
   const button = event.target.closest("button"); if (!button) return;

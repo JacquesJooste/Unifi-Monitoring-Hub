@@ -29,7 +29,9 @@ services:
       retries: 20
 
   hub:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     image: unifi-monitoring-hub:latest
     restart: unless-stopped
     logging: *logging
@@ -54,10 +56,9 @@ services:
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SECURITY_ALLOW_EMBEDDING: "true"
-      # Read-only anonymous viewing lets the hub embed dashboards without a second sign-in.
-      # Viewers can only see dashboards; Grafana's database role is read-only too.
-      # Set GRAFANA_ANONYMOUS=false to require a Grafana login instead.
-      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-true}
+      # Grafana is optional now that the hub has its own dashboards. Set GRAFANA_ANONYMOUS=true
+      # to let anyone who can reach it view (not edit) dashboards without a Grafana login.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-false}
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"

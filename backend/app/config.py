@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     default_llm_provider: str = "anthropic"
 
     grafana_public_url: str = "http://localhost:3000"
+    # Folder with the built web interface (index.html + assets). Found automatically when empty.
+    web_dir: str = ""
 
     def problems(self) -> list[str]:
         """Settings that are unsafe for a production instance, as human-readable warnings."""

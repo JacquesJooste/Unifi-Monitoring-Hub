@@ -53,6 +53,7 @@ def test_database_created_before_migrations_is_stamped_and_upgraded():
     with db.engine.begin() as conn:
         conn.execute(text("DROP TABLE alarm_comments"))
         conn.execute(text("DROP TABLE investigation_cases"))
+        conn.execute(text("DROP TABLE dashboards"))
         conn.execute(text("DROP TABLE alembic_version"))
         conn.execute(text("INSERT INTO connections (name, api_key_encrypted, base_url, created_at) "
                           "VALUES ('kept', 'x', 'https://api.ui.com', CURRENT_TIMESTAMP)"))
@@ -60,7 +61,7 @@ def test_database_created_before_migrations_is_stamped_and_upgraded():
     with db.engine.connect() as conn:
         tables = set(inspect(conn).get_table_names())
         assert {"investigation_cases", "alarm_comments", "alembic_version"} <= tables
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == _head()
         assert conn.execute(text("SELECT name FROM connections")).scalar() == "kept"
     db.run_migrations()  # idempotent
 
@@ -72,3 +73,26 @@ def test_migrations_match_models():
     with db.engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), db.Base.metadata)
     assert diff == [], "models changed without a migration: run `alembic revision --autogenerate`"
+
+
+def _head() -> str:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(Config(str(db.MIGRATIONS))).get_current_head()
+
+
+def test_web_app_routes_fall_back_to_index(tmp_path, monkeypatch):
+    import app.main as main
+
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "favicon.svg").write_text("<svg/>")
+    monkeypatch.setattr(main, "WEB", tmp_path)
+    with TestClient(app) as c:
+        assert c.get("/dashboards/3").text == "<div id=root></div>"
+        assert c.get("/favicon.svg").text == "<svg/>"
+        assert c.get("/../../etc/passwd").text == "<div id=root></div>"
+        assert c.get("/api/nope").status_code == 404
+    monkeypatch.setattr(main, "WEB", None)
+    with TestClient(app) as c:
+        assert "has not been built" in c.get("/").text

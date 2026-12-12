@@ -1,0 +1,135 @@
+/*
+ * Design tokens. Every colour, font, radius and spacing value in the UI comes from here,
+ * so applying a brand guide means editing this file (and the logo), not the components.
+ */
+:root {
+  /* Brand */
+  --brand: #2563eb;
+  --brand-strong: #1d4ed8;
+  --brand-soft: #dbeafe;
+  --on-brand: #ffffff;
+
+  /* Type */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+
+  /* Space, shape, depth */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 4px 16px rgb(15 23 42 / 0.08);
+
+  /* Surfaces (light) */
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-2: #475569;
+  --text-3: #64748b;
+
+  /* Status: the same four meanings everywhere (badges, charts, priority list) */
+  --critical: #dc2626;
+  --critical-soft: #fee2e2;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --ok: #16a34a;
+  --ok-soft: #dcfce7;
+  --info: #64748b;
+  --info-soft: #f1f5f9;
+
+  /* Chart series, in order */
+  --series-1: #2563eb;
+  --series-2: #0d9488;
+  --series-3: #9333ea;
+  --series-4: #ea580c;
+  --series-5: #0891b2;
+  --series-6: #db2777;
+  --series-7: #65a30d;
+  --series-8: #475569;
+
+  --nav-width: 232px;
+  --header-height: 56px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --brand: #3b82f6;
+    --brand-strong: #60a5fa;
+    --brand-soft: #172554;
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #0f172a;
+    --line: #1f2a3d;
+    --line-strong: #334155;
+    --text: #e5e9f0;
+    --text-2: #a5b0c2;
+    --text-3: #7c889b;
+    --critical: #f87171;
+    --critical-soft: #3b1219;
+    --warning: #fbbf24;
+    --warning-soft: #3a2a0a;
+    --ok: #4ade80;
+    --ok-soft: #0f2e1c;
+    --info: #94a3b8;
+    --info-soft: #1e293b;
+    --series-1: #60a5fa;
+    --series-2: #2dd4bf;
+    --series-3: #c084fc;
+    --series-4: #fb923c;
+    --series-5: #22d3ee;
+    --series-6: #f472b6;
+    --series-7: #a3e635;
+    --series-8: #94a3b8;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-md: 0 4px 16px rgb(0 0 0 / 0.35);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --brand: #3b82f6;
+  --brand-strong: #60a5fa;
+  --brand-soft: #172554;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-2: #0f172a;
+  --line: #1f2a3d;
+  --line-strong: #334155;
+  --text: #e5e9f0;
+  --text-2: #a5b0c2;
+  --text-3: #7c889b;
+  --critical: #f87171;
+  --critical-soft: #3b1219;
+  --warning: #fbbf24;
+  --warning-soft: #3a2a0a;
+  --ok: #4ade80;
+  --ok-soft: #0f2e1c;
+  --info: #94a3b8;
+  --info-soft: #1e293b;
+  --series-1: #60a5fa;
+  --series-2: #2dd4bf;
+  --series-3: #c084fc;
+  --series-4: #fb923c;
+  --series-5: #22d3ee;
+  --series-6: #f472b6;
+  --series-7: #a3e635;
+  --series-8: #94a3b8;
+  color-scheme: dark;
+}

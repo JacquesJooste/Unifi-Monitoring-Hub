@@ -18,7 +18,10 @@ from ..db import SessionLocal, get_session
 from ..llm.agent import run_agent
 from ..llm.providers import PROVIDERS, provider_status
 from ..llm.tools import TOOL_NAMES
-from ..models import Agent, AgentRun, AlarmComment, AlarmEvent, Connection, Device, Host, InvestigationCase, Site, SiteSnapshot, utcnow
+from ..dashboards.query import WidgetQuery, catalogue, run_widget
+from ..models import (Agent, AgentRun, AlarmComment, AlarmEvent, Connection, Dashboard, Device, Host, InvestigationCase, Site,
+                      SiteSnapshot, utcnow)
+from ..monitoring import priority
 from ..security import encrypt
 from ..unifi.client import UnifiApiError, UnifiClient
 from ..unifi.sync import discover_connection, parse_ts, sync_connection
@@ -396,6 +399,87 @@ def stats(session: Session = Depends(get_session)):
         "alarms_24h": sum(by_sev.values()),
         "alarms_24h_by_severity": by_sev,
     }
+
+
+# -- monitoring and dashboards ------------------------------------------------------
+@router.get("/monitoring/priority")
+def monitoring_priority(session: Session = Depends(get_session)):
+    """Everything that needs attention across monitored sites, most urgent first."""
+    return priority(session)
+
+
+class WidgetIn(BaseModel):
+    id: str = Field(min_length=1, max_length=60)
+    type: str = Field(pattern="^(stat|gauge|line|area|bar|stacked_bar|pie|donut|table|text)$")
+    title: str = Field(default="", max_length=200)
+    x: int = Field(ge=0, le=48)
+    y: int = Field(ge=0, le=1000)
+    w: int = Field(ge=1, le=12)
+    h: int = Field(ge=1, le=24)
+    query: dict = Field(default_factory=lambda: {"queries": {}})
+    options: dict = Field(default_factory=dict)
+
+
+class DashboardIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    widgets: list[WidgetIn] = Field(default_factory=list, max_length=60)
+
+
+DASH_FIELDS = ["id", "name", "description", "widgets", "template_key", "created_at", "updated_at"]
+
+
+@router.get("/dashboards/catalogue")
+def dashboard_catalogue():
+    return catalogue()
+
+
+@router.post("/dashboards/query")
+def dashboard_query(body: WidgetQuery, session: Session = Depends(get_session)):
+    try:
+        return run_widget(session, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.get("/dashboards")
+def list_dashboards(session: Session = Depends(get_session)):
+    rows = session.scalars(select(Dashboard).order_by(Dashboard.template_key.is_(None), Dashboard.name)).all()
+    return [_dump(d, ["id", "name", "description", "template_key", "updated_at"]) | {"widgets": len(d.widgets)} for d in rows]
+
+
+@router.post("/dashboards", status_code=201)
+def create_dashboard(body: DashboardIn, session: Session = Depends(get_session)):
+    d = Dashboard(name=body.name.strip(), description=body.description, widgets=[w.model_dump() for w in body.widgets])
+    session.add(d)
+    session.commit()
+    return _dump(d, DASH_FIELDS)
+
+
+@router.get("/dashboards/{dash_id}")
+def get_dashboard(dash_id: int, session: Session = Depends(get_session)):
+    return _dump(session.get(Dashboard, dash_id) or _404(), DASH_FIELDS)
+
+
+@router.put("/dashboards/{dash_id}")
+def update_dashboard(dash_id: int, body: DashboardIn, session: Session = Depends(get_session)):
+    d = session.get(Dashboard, dash_id) or _404()
+    if d.template_key:
+        raise HTTPException(409, "Templates are read-only; make a copy to change it")
+    d.name, d.description = body.name.strip(), body.description
+    d.widgets = [w.model_dump() for w in body.widgets]
+    d.updated_at = utcnow()
+    session.commit()
+    return _dump(d, DASH_FIELDS)
+
+
+@router.delete("/dashboards/{dash_id}", status_code=204)
+def delete_dashboard(dash_id: int, session: Session = Depends(get_session)):
+    d = session.get(Dashboard, dash_id) or _404()
+    if d.template_key:
+        raise HTTPException(409, "Templates can't be deleted")
+    session.delete(d)
+    session.commit()
 
 
 # -- agents ------------------------------------------------------------------------

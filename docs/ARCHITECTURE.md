@@ -24,10 +24,11 @@ workflows (trigger, AI step, alert) later.
 |---|---|---|
 | Webhook intake | `POST /api/webhooks/unifi/{token}`, raw payload kept, key fields mapped, de-duplication | Per-site tokens, HMAC signatures, payload mappers per UniFi app (Network, Protect, Access) |
 | REST connector | Connections (API key, encrypted at rest), discovery of hosts and sites, select sites to monitor, scheduled polling of sites, devices and ISP metrics (Site Manager API v1.0.0) | UniFi Network API v11.1.61 via the cloud connector or direct: clients, per-device statistics, WANs, networks, Wi-Fi, firewall |
-| Dashboards | Grafana, provisioned with a "UniFi Site Overview" template over Postgres | In-app dashboard builder (see below) |
+| Dashboards | Native dashboards in the hub (grid of widgets, calculated queries, templates; see [DASHBOARDS.md](DASHBOARDS.md)). Grafana kept as an optional tool | Dashboard-wide filters, client sharing |
+| Monitoring | Priority view: issues across sites ranked critical → warning → info, from site health, consoles, devices, ISP quality and recent alarms | Acknowledging issues, alert rules |
 | AI | Provider abstraction for Claude, OpenAI and Ollama with tool calling. One agent, "Site summariser", that reads alarms, health snapshots, devices and ISP metrics for a time window | Agent builder UI, MCP servers as tool sources, skills, scheduled reports |
 | Alerts and workflows | Not yet | Rules engine: trigger (webhook/threshold/schedule), AI step, actions (email, outgoing webhook/HTTP) |
-| UI | One lightweight admin page (no build step) for connections, sites, alarms and AI summaries | Full React front end |
+| UI | React + TypeScript single-page app (Vite), served by the hub; mobile tab bar; all styling from design tokens in `frontend/src/styles/tokens.css` | Brand guide applied |
 
 ## Stack choice
 
@@ -39,15 +40,14 @@ workflows (trigger, AI step, alert) later.
 | Scheduling | **APScheduler** inside the API process (one worker) | Polling and retention; move to a worker queue when workflows arrive. |
 | Schema | **Alembic** migrations, run on start | Existing proof-of-concept databases are stamped at the baseline and upgraded in place. |
 | Access | Optional HTTP Basic sign-in (`HUB_PASSWORD`) for UI and API; webhooks authenticated by URL token | Per-user accounts if the hub is shared beyond one operator team. |
-| Dashboards | **Grafana OSS** (templates), **React + react-grid-layout + Apache ECharts** (later builder) | Grafana gives dozens of panel types, transformations and calculated fields today, with no front-end work. It can be embedded (iframe) in the hub. The bespoke builder comes later for a branded client experience. Note Grafana is AGPLv3: fine for self-hosting, worth checking before reselling a modified version. |
+| Dashboards | **React + react-grid-layout + Apache ECharts** in the hub; **Grafana OSS** optional | Branded, mobile-friendly, no extra service; queries are validated server-side (no SQL from the browser). Grafana stays for ad-hoc SQL exploration; it is AGPLv3 and runs unmodified. |
 | LLM | Own thin provider layer: **Anthropic SDK** for Claude, **OpenAI Responses API** for OpenAI, OpenAI SDK pointed at Ollama's chat-completions-compatible `/v1` endpoint for local models | Provider-specific tool-calling loops, no heavy framework lock-in. Hub data is exposed as tools, so the same tools can later be published as an MCP server. |
 | Secrets | API keys encrypted at rest with Fernet (`HUB_SECRET_KEY`) | Keeps client keys out of plain text in the DB. |
 
-### Why not build the dashboard ourselves now
+### Dashboards
 
-A builder with many chart types and calculated widgets is a project of its own.
-Grafana covered it immediately and proves which views clients want.
-The later in-app builder reads the same tables, so nothing is thrown away.
+Grafana covered dashboards during the proof of concept. The hub now has its own builder on
+the same tables; the reasoning is in [DASHBOARDS.md](DASHBOARDS.md).
 
 ## Components
 
@@ -70,6 +70,7 @@ The later in-app builder reads the same tables, so nothing is thrown away.
 - `isp_metrics`: ISP latency, packet loss, throughput and uptime samples per site.
 - `alarm_events`: every received webhook: received/event time, alarm name, event key, severity, device MAC/name, site/host, message, raw payload, payload hash.
 - `alarm_comments` and `investigation_cases`: local notes on alarms, and case reports built from snapshots of hub evidence.
+- `dashboards`: native dashboards (widgets with grid position, queries and options); templates carry a `template_key`.
 - `agents` and `agent_runs`: agent definitions (provider, model, system prompt, tools) and every run with its output and tool calls.
 
 ## Assumptions and open questions

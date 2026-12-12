@@ -49,7 +49,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .tabbar, .mobile-top { display: none; }
 
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; background: var(--page); }
+  .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; background: var(--page); }
   .sidenav { display: none; }
   .mobile-top { display: flex; align-items: center; gap: var(--gap-3); padding: var(--gap-3) var(--gap-4); background: var(--surface-subtle); border-bottom: var(--rule-hairline) solid var(--border); position: sticky; top: 0; z-index: 15; }
   .mobile-top .badge-logo { width: 32px; height: 32px; }
@@ -134,7 +134,7 @@ label.field > input, label.field > select, label.field > textarea { width: 100%;
 .badge.critical { background: var(--critical-soft); color: var(--critical); }
 .badge.warning { background: var(--warning-soft); color: var(--warning); }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
-.count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; background: var(--critical); color: var(--neutral-0); }
+.count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; background: var(--critical); color: var(--surface); }
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
@@ -241,6 +241,7 @@ dialog.sheet .sheet-foot { display: flex; justify-content: flex-end; gap: var(--
 #case-print { display: none; }
 @media print {
   body { background: #fff; color: #000; }
+  h1, h2, h3, h4 { color: inherit; }
   .shell { display: block; }
   .sidenav, .tabbar, .no-print, .toast { display: none !important; }
   .main { padding: 0; }

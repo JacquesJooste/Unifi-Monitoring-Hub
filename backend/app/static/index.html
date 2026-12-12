@@ -421,18 +421,41 @@ async function addEvidence(title, group, data) {
   } catch (e) { caseStatus(e.message, true); alert("Could not save evidence: " + e.message); }
 }
 $("#case-select").onchange = async (e) => {
-  if (caseDirty && !confirm("Discard unsaved case changes?")) { e.target.value = activeCase ? activeCase.id : ""; return; }
+  if (caseBusy || (caseDirty && !confirm("Discard unsaved case changes?"))) {
+    e.target.value = activeCase ? activeCase.id : ""; return;
+  }
+  caseBusy = true;
+  $("#case-fields").inert = true;
+  $("#case-select").disabled = true;
+  $("#case-new").disabled = true;
   try {
     activeCase = e.target.value ? await api("/api/cases/" + e.target.value) : null;
     caseDirty = false; caseStatus(""); renderCase();
   } catch (err) { e.target.value = activeCase ? activeCase.id : ""; caseStatus(err.message, true); }
+  finally {
+    caseBusy = false;
+    $("#case-fields").inert = false;
+    $("#case-select").disabled = false;
+    $("#case-new").disabled = false;
+  }
 };
 $("#case-new").onclick = async () => {
-  if (caseDirty && !confirm("Discard unsaved case changes?")) return;
+  if (caseBusy || (caseDirty && !confirm("Discard unsaved case changes?"))) return;
+  caseBusy = true;
+  $("#case-fields").inert = true;
+  $("#case-select").disabled = true;
+  $("#case-new").disabled = true;
   try {
     activeCase = await api("/api/cases", {method:"POST", body:JSON.stringify({title:"New investigation", labels:"", blocks:[]})});
-    caseDirty = false; await loadCases(); renderCase(); caseStatus("Case created. Edit its header and save.");
+    caseDirty = false; renderCase();
+    await loadCases(); caseStatus("Case created. Edit its header and save.");
   } catch (e) { caseStatus(e.message, true); }
+  finally {
+    caseBusy = false;
+    $("#case-fields").inert = false;
+    $("#case-select").disabled = false;
+    $("#case-new").disabled = false;
+  }
 };
 $("#case-fields").addEventListener("input", () => { caseDirty = true; caseStatus("Unsaved changes."); });
 $("#case-save").onclick = async () => { try { await saveCase(); } catch (e) { caseStatus(e.message, true); } };

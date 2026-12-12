@@ -39,7 +39,7 @@ function DashboardList() {
             <a key={d.id} href={`/dashboards/${d.id}`} className="card card-pad" style={{ color: "inherit", textDecoration: "none" }}
               onClick={(e) => { e.preventDefault(); navigate(`/dashboards/${d.id}`); }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <LayoutDashboard color="var(--brand)" aria-hidden />
+                <LayoutDashboard color="var(--ink-muted)" aria-hidden />
                 {d.template_key ? <Badge plain>Template</Badge> : <span className="muted xs">Edited {ago(d.updated_at)}</span>}
               </div>
               <h3 style={{ margin: "12px 0 4px", fontSize: "var(--text-lg)" }}>{d.name}</h3>

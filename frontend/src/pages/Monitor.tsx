@@ -64,7 +64,7 @@ export default function Monitor() {
               : <Empty title="Nothing urgent" icon={<CheckCircle2 color="var(--ok)" />}>No critical or warning issues right now.</Empty>}
             {info.length > 0 && (
               <>
-                <button className="btn ghost" style={{ width: "100%", justifyContent: "flex-start", borderRadius: 0, borderTop: "1px solid var(--line)" }}
+                <button className="btn ghost" style={{ width: "100%", justifyContent: "flex-start", borderRadius: 0, borderTop: "1px solid var(--border)" }}
                   onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}>
                   {showInfo ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}For information ({info.length})
                 </button>
@@ -115,9 +115,9 @@ function StatusHero({ overall, counts, sites }: { overall: string; counts: { cri
         <div className="muted small">Based on site health, device state, ISP quality and alarms from the last hour.</div>
       </div>
       <div className="tallies">
-        <div className="tally critical"><b>{counts.critical}</b><span>Critical</span></div>
-        <div className="tally warning"><b>{counts.warning}</b><span>Warnings</span></div>
-        <div className="tally ok"><b>{sites.ok}/{sites.total}</b><span>Sites OK</span></div>
+        <div className={`tally ${counts.critical ? "critical" : ""}`}><b>{counts.critical}</b><span>Critical</span></div>
+        <div className={`tally ${counts.warning ? "warning" : ""}`}><b>{counts.warning}</b><span>Warnings</span></div>
+        <div className="tally"><b>{sites.ok}/{sites.total}</b><span>Sites healthy</span></div>
       </div>
     </div>
   );

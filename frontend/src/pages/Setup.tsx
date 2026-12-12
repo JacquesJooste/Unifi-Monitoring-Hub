@@ -80,7 +80,7 @@ export default function Setup() {
           <div className="card-head"><h2>UniFi alarm webhook</h2></div>
           <div className="card-pad stack">
             <p className="muted small" style={{ margin: 0 }}>In UniFi, create an alarm with a <b>Webhook</b> action (POST) pointing at the URL below, with your <code>WEBHOOK_TOKEN</code> in place of the placeholder. Add <code>?site=&lt;siteId&gt;</code> to tag alarms with a site.</p>
-            <div className="row"><code className="grow" style={{ padding: 10, background: "var(--surface-2)", borderRadius: 6, overflowWrap: "anywhere" }}>{webhook}</code>
+            <div className="row"><code className="grow" style={{ padding: 10, background: "var(--surface-subtle)", borderRadius: 6, overflowWrap: "anywhere" }}>{webhook}</code>
               <button className="btn secondary icon" aria-label="Copy URL" onClick={() => navigator.clipboard?.writeText(webhook).then(() => toast("Copied"))}><Copy aria-hidden /></button></div>
             <p className="muted xs" style={{ margin: 0 }}>Webhooks don't need the hub sign-in; the token in the URL authenticates them.</p>
           </div>

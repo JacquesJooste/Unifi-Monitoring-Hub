@@ -102,7 +102,7 @@ export default function Cases() {
             {!list ? <div className="card-pad"><Spinner /></div> : list.length === 0 ? <Empty title="No cases yet">Create one, then use “Add to case” on alarms, sites and AI summaries.</Empty>
               : list.map((x) => (
                 <div key={x.id} className={`issue ${x.id === activeId ? "warning" : "info"}`} onClick={() => select(x.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && select(x.id)}>
-                  <div className="bar" style={x.id === activeId ? { background: "var(--brand)" } : undefined} />
+                  <div className="bar" style={x.id === activeId ? { background: "var(--accent)" } : undefined} />
                   <div style={{ minWidth: 0 }}><h4>{x.title}</h4><div className="meta">Updated {ago(x.updated_at)}</div></div>
                   <div className="when">{x.id === activeId ? "Open" : ""}</div>
                 </div>
@@ -110,7 +110,7 @@ export default function Cases() {
           </section>
 
           {!c ? (
-            <div className="card"><Empty title="No case open" icon={<FileText color="var(--text-3)" />}>Pick a case on the left or create a new one. The open case receives evidence from “Add to case” buttons.</Empty></div>
+            <div className="card"><Empty title="No case open" icon={<FileText color="var(--ink-muted)" />}>Pick a case from the list or create a new one. The open case receives evidence from “Add to case” buttons.</Empty></div>
           ) : (
             <section className="card">
               <div className="card-head">

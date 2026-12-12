@@ -16,8 +16,8 @@ function palette() {
 
 /** Builds an ECharts option for a widget from its query result, styled from the design tokens. */
 export function chartOption(widget: Widget, result: QueryResult): echarts.EChartsCoreOption {
-  const text = cssVar("--text-2");
-  const line = cssVar("--line");
+  const text = cssVar("--ink-muted");
+  const line = cssVar("--border");
   const unit = widget.options.unit ? ` ${widget.options.unit}` : "";
   const fmt = (v: number) => num(v, widget.options.decimals) + unit;
   const base = {
@@ -37,11 +37,11 @@ export function chartOption(widget: Widget, result: QueryResult): echarts.EChart
       ...base, legend: undefined, tooltip: undefined,
       series: [{
         type: "gauge", min, max, radius: "95%", center: ["50%", "60%"], startAngle: 200, endAngle: -20,
-        progress: { show: true, width: 14, itemStyle: { color: cssVar("--brand") } },
+        progress: { show: true, width: 14, itemStyle: { color: cssVar("--accent") } },
         axisLine: { lineStyle: { width: 14, color: [[1, line]] } }, pointer: { show: false },
         axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, anchor: { show: false },
         title: { show: false },
-        detail: { valueAnimation: true, offsetCenter: [0, "0%"], fontSize: 26, fontWeight: 650, color: cssVar("--text"), formatter: (v: number) => fmt(v) },
+        detail: { valueAnimation: true, offsetCenter: [0, "0%"], fontSize: 26, fontWeight: 650, color: cssVar("--ink"), formatter: (v: number) => fmt(v) },
         data: [{ value: value ?? 0 }],
       }],
     };

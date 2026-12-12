@@ -27,7 +27,8 @@ function useTheme() {
     if (theme) document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
   }, [theme]);
-  const dark = theme ? theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  // Light is the brand's default face; dark is an opt-in for screens that need it.
+  const dark = theme === "dark";
   return { dark, toggle: () => { const t = dark ? "light" : "dark"; localStorage.setItem("hub.theme", t); setTheme(t); } };
 }
 
@@ -46,8 +47,8 @@ function Shell() {
     <div className="shell">
       <nav className="sidenav" aria-label="Main">
         <div className="brand">
-          <img src="/favicon.svg" alt="" />
-          <div>UniFi Monitoring Hub<small>Network operations</small></div>
+          <img className="badge-logo" src="/logo-badge.svg" alt="" />
+          <div className="wordmark">Elevate Living<span className="descriptor">Network monitoring</span></div>
         </div>
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className="navlink"><Icon aria-hidden />{label}{badge(to)}</NavLink>
@@ -59,6 +60,11 @@ function Shell() {
           </button>
         </div>
       </nav>
+
+      <header className="mobile-top no-print">
+        <img className="badge-logo" src="/logo-badge.svg" alt="" />
+        <div className="wordmark">Elevate Living<span className="descriptor">Network monitoring</span></div>
+      </header>
 
       <main className="main">
         <Suspense fallback={<Spinner />}>

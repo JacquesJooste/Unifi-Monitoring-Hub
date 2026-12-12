@@ -24,7 +24,7 @@
   th { color:var(--muted); font-weight:500; font-size:12px; }
   input,select,textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
   button.btn { background:var(--accent); color:white; border:0; border-radius:6px; padding:8px 14px; cursor:pointer; font:inherit; }
-  button.btn.secondary { background:var(--line); } button.btn:disabled { opacity:.5; cursor:default; }
+  button.btn.secondary { background:var(--line); } button.btn.danger { background:transparent; color:var(--crit); border:1px solid var(--crit); } button.btn:disabled { opacity:.5; cursor:default; }
   label.btn { background:var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .muted { color:var(--muted); } .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:var(--line); }
@@ -111,7 +111,7 @@
         <div class="card">
           <div class="row"><label for="case-title">Header</label><input id="case-title" maxlength="200" style="flex:1" required></div>
           <div class="row"><label for="case-labels">Labels</label><input id="case-labels" maxlength="1000" style="flex:1" placeholder="e.g. ISP, investigation"></div>
-          <div class="row"><button class="btn" id="case-save" type="button">Save case</button><button class="btn secondary" id="case-print-button" type="button">Print / save PDF</button><button class="btn secondary" id="case-add-text" type="button">+ Text block</button><label class="btn"><span>+ Image</span> <input id="case-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label></div>
+          <div class="row"><button class="btn" id="case-save" type="button">Save case</button><button class="btn secondary" id="case-print-button" type="button">Print / save PDF</button><button class="btn danger" id="case-delete" type="button">Delete case</button><button class="btn secondary" id="case-add-text" type="button">+ Text block</button><label class="btn"><span>+ Image</span> <input id="case-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label></div>
           <p class="muted">Text blocks can be used for comments. Set a group on each item to organize the report. Images are stored with the case; maximum 2 MB per image.</p>
           <div id="case-blocks"></div>
         </div>
@@ -462,6 +462,18 @@ $("#case-fields").addEventListener("input", () => { caseDirty = true; caseStatus
 $("#case-save").onclick = async () => { try { await saveCase(); } catch (e) { caseStatus(e.message, true); } };
 $("#case-print-button").onclick = async () => {
   try { await saveCase(); renderCasePrint(); window.print(); } catch (e) { caseStatus(e.message, true); }
+};
+$("#case-delete").onclick = async () => {
+  if (!activeCase || caseBusy) return;
+  if (!confirm(`Delete the case "${activeCase.title}"? This removes it for everyone and cannot be undone.`)) return;
+  caseBusy = true;
+  $("#case-fields").inert = true;
+  try {
+    await api("/api/cases/" + activeCase.id, {method: "DELETE"});
+    activeCase = null; caseDirty = false; renderCase();
+    await loadCases(); caseStatus("Case deleted.");
+  } catch (e) { caseStatus(e.message, true); }
+  finally { caseBusy = false; $("#case-fields").inert = false; }
 };
 $("#case-add-text").onclick = () => {
   collectCase(); activeCase.blocks.push({kind:"text", title:"Notes", group:"", content:""});

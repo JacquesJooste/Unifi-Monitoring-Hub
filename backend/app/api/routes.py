@@ -237,6 +237,13 @@ def update_case(case_id: int, body: CaseUpdate, session: Session = Depends(get_s
     return _dump(session.get(InvestigationCase, case_id), CASE_FIELDS)
 
 
+@router.delete("/cases/{case_id}", status_code=204)
+def delete_case(case_id: int, session: Session = Depends(get_session)):
+    case = session.get(InvestigationCase, case_id) or _404()
+    session.delete(case)
+    session.commit()
+
+
 # -- connections and discovery ---------------------------------------------------
 class DiscoverIn(BaseModel):
     api_key: str

@@ -84,6 +84,15 @@ def test_case_snapshots_and_revision_conflicts():
         assert c.post("/api/cases", json={"title": "Case", "blocks": [{"kind": "invalid"}]}).status_code == 422
 
 
+def test_case_delete():
+    with TestClient(app) as c:
+        case = c.post("/api/cases", json={"title": "Old case"}).json()
+        assert c.delete(f"/api/cases/{case['id']}").status_code == 204
+        assert c.get(f"/api/cases/{case['id']}").status_code == 404
+        assert c.get("/api/cases").json() == []
+        assert c.delete(f"/api/cases/{case['id']}").status_code == 404
+
+
 def test_alarm_comments_are_local_and_persistent():
     with TestClient(app) as c:
         alarm_id = c.post("/api/webhooks/unifi/tok", json={"name": "Test"}).json()["id"]

@@ -8,39 +8,58 @@ console to multi-site estates. It combines:
 - **AI agents**: Claude, OpenAI or a local Ollama model, with tools over the hub's data. A built-in "Site summariser" agent reviews a site over any time window and recommends actions.
 - **Dashboards**: a provisioned Grafana "UniFi Site Overview" template on the same database.
 
-> Status: proof of concept. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, stack choices and roadmap (workflows, alerting, custom dashboard builder, MCP).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and stack, and
+[docs/OPERATIONS.md](docs/OPERATIONS.md) for upgrades, backups and troubleshooting.
 
-## Quick start
+## Install (self-hosted)
+
+Needs Docker Desktop (Windows, macOS) or Docker Engine with the Compose plugin (Linux).
 
 ```bash
-cp .env.example .env      # set passwords, HUB_SECRET_KEY, WEBHOOK_TOKEN and an LLM key
+git clone https://github.com/JacquesJooste/Unifi-Monitoring-Hub.git
+cd Unifi-Monitoring-Hub
+# Create .env with random secrets (or copy .env.example to .env and edit it):
+powershell -ExecutionPolicy Bypass -File scripts\new-env.ps1   # Windows
+sh scripts/new-env.sh                                           # Linux, macOS
 docker compose up -d --build
-# optional local LLM
-docker compose --profile ollama up -d && docker compose exec ollama ollama pull qwen3
 ```
 
-- Hub UI and API: http://localhost:8000 (API docs at `/docs`)
-- Grafana: http://localhost:3000 (dashboard "UniFi Site Overview")
+- Hub: http://localhost:8000. Sign in as `HUB_USERNAME` (default `admin`) with `HUB_PASSWORD` from `.env`.
+- Grafana: http://localhost:3000 (dashboard "UniFi Site Overview"; admin password is `GRAFANA_ADMIN_PASSWORD`).
+- API docs: http://localhost:8000/docs.
+- Optional local LLM: `docker compose --profile ollama up -d`, then `docker compose exec ollama ollama pull qwen3`.
 
-Then in the hub UI:
+All containers restart automatically with Docker (`restart: unless-stopped`), so the hub comes back
+after a reboot as long as Docker starts with the machine. The database schema is migrated
+automatically on start; data lives in the `pgdata` Docker volume.
+
+Add an LLM key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) to `.env` to use the AI assistant, then
+`docker compose up -d` to apply it.
+
+### First run
 
 1. **Setup** → paste a UniFi Site Manager API key (from unifi.ui.com → API). Preview or save; the hub discovers consoles and sites.
 2. Tick the sites to monitor. They are polled every `POLL_INTERVAL_SECONDS` (or click **Sync now**).
 3. In UniFi, add an alarm with a **Webhook** action pointing at
    `http://<hub-host>:8000/api/webhooks/unifi/<WEBHOOK_TOKEN>?site=<siteId>`.
+   Webhooks don't need the hub sign-in; the token in the URL authenticates them.
 4. **AI assistant** → pick the agent, site, window and provider, then **Run**.
    Ask follow-up questions under **Discuss findings**, or start a conversation without a summary.
-   Viewing a successful run starts a conversation using that run's findings and time window.
-   Conversations remain in the page until reset or reload; individual requests and responses are saved as runs.
 
-### Troubleshooting
+### Configuration
 
-- **Hub can't connect to the database on first start**: check `docker compose logs postgres`.
-  If the first start failed (for example the init script had Windows line endings from an
-  older clone), the database volume is half-initialised. Pull the latest code, then reset it:
-  `docker compose down -v && docker compose up -d --build` (this deletes stored hub data).
-- **Changed `POSTGRES_PASSWORD` after the first start**: the volume keeps the old password.
-  Restore it, or reset the volume as above.
+Everything is set in `.env`; [.env.example](.env.example) documents each value. The important ones:
+
+| Variable | Purpose |
+|---|---|
+| `HUB_PASSWORD` | Sign-in for the hub UI and API. Empty turns sign-in off (only behind an authenticating proxy). |
+| `HUB_SECRET_KEY` | Encrypts stored UniFi API keys. Back it up with the database; changing it makes saved keys unreadable. |
+| `WEBHOOK_TOKEN` | Secret part of the webhook URL. Use a long random value. |
+| `RETENTION_DAYS` | Days of site health and ISP history to keep (default 365, `0` keeps everything). Alarms, cases and AI runs are kept. |
+| `GRAFANA_ANONYMOUS` | `true` lets the hub embed dashboards read-only without a Grafana login. |
+
+The hub logs a warning at start-up, and shows it under Setup, for any unsafe value (empty
+password, default webhook token, missing secret key).
 
 ## Development
 
@@ -53,6 +72,10 @@ TEST_DATABASE_URL=postgresql+psycopg://... pytest   # against Postgres
 uvicorn app.main:app --reload            # uses sqlite:///./hub.db unless DATABASE_URL is set
 ```
 
+Schema changes go through Alembic migrations in `backend/migrations`. After changing
+`app/models.py`, run `alembic revision --autogenerate -m "what changed"` from `backend/`
+and review the generated file; `tests/test_production.py` fails if models and migrations differ.
+
 The Grafana dashboard JSON is generated by `scripts/build_grafana_dashboard.py`.
 
 ## API overview
@@ -61,11 +84,15 @@ The Grafana dashboard JSON is generated by `scripts/build_grafana_dashboard.py`.
 |---|---|---|
 | POST | `/api/webhooks/unifi/{token}?site=&host=` | Receive a UniFi alarm webhook |
 | GET | `/api/alarms`, `/api/alarms/{id}`, `/api/alarms-stream` | Query alarms; live feed (server-sent events) |
+| GET/POST | `/api/alarms/{id}/comments` | Read or add local alarm comments |
+| GET/POST/PUT | `/api/cases`, `/api/cases/{id}` | Create and edit snapshot-based investigation cases |
 | POST | `/api/discover` | Discover consoles and sites for an API key without saving |
 | GET/POST/DELETE | `/api/connections` | Manage UniFi accounts (keys encrypted at rest) |
 | POST | `/api/connections/{id}/discover`, `/sync` | Refresh the catalogue / poll now |
 | GET/PATCH | `/api/sites`, `/api/sites/{id}` | List sites with latest health; toggle monitoring |
 | GET | `/api/hosts`, `/api/devices`, `/api/stats` | Inventory and totals |
+| GET/POST/PUT | `/api/cases`, `/api/cases/{id}` | Investigation cases |
+| GET | `/api/health` | Health and database check (no sign-in) |
 | GET/POST | `/api/agents`, `/api/agents/{id}/run`, `/api/runs/{id}` | Agents and AI runs |
 
 ## Licence

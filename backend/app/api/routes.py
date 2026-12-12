@@ -8,16 +8,17 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import __version__
 from ..config import get_settings
 from ..db import SessionLocal, get_session
 from ..llm.agent import run_agent
 from ..llm.providers import PROVIDERS, provider_status
 from ..llm.tools import TOOL_NAMES
-from ..models import Agent, AgentRun, AlarmEvent, Connection, Device, Host, Site, SiteSnapshot
+from ..models import Agent, AgentRun, AlarmComment, AlarmEvent, Connection, Device, Host, InvestigationCase, Site, SiteSnapshot, utcnow
 from ..security import encrypt
 from ..unifi.client import UnifiApiError, UnifiClient
 from ..unifi.sync import discover_connection, parse_ts, sync_connection
@@ -32,8 +33,13 @@ def _dump(obj, fields: list[str]) -> dict:
 
 # -- meta ----------------------------------------------------------------------
 @router.get("/health")
-def health():
-    return {"status": "ok"}
+def health(session: Session = Depends(get_session)):
+    """Liveness and database check, used by the container health check. Open without sign-in."""
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "database unavailable")
+    return {"status": "ok", "version": __version__}
 
 
 @router.get("/config")
@@ -43,6 +49,8 @@ def config():
         "grafana_url": s.grafana_public_url,
         "webhook_path": "/api/webhooks/unifi/<WEBHOOK_TOKEN>",
         "poll_interval_seconds": s.poll_interval_seconds,
+        "version": __version__,
+        "warnings": s.problems(),
         "providers": provider_status(),
         "tools": TOOL_NAMES,
     }
@@ -126,6 +134,28 @@ def get_alarm(alarm_id: int, session: Session = Depends(get_session)):
     return {**_dump(row, ALARM_FIELDS), "raw": row.raw}
 
 
+class CommentIn(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+
+
+@router.get("/alarms/{alarm_id}/comments")
+def list_alarm_comments(alarm_id: int, session: Session = Depends(get_session)):
+    session.get(AlarmEvent, alarm_id) or _404()
+    comments = session.scalars(select(AlarmComment).where(AlarmComment.alarm_id == alarm_id).order_by(AlarmComment.id)).all()
+    return [_dump(c, ["id", "text", "created_at"]) for c in comments]
+
+
+@router.post("/alarms/{alarm_id}/comments", status_code=201)
+def add_alarm_comment(alarm_id: int, body: CommentIn, session: Session = Depends(get_session)):
+    session.get(AlarmEvent, alarm_id) or _404()
+    if not body.text.strip():
+        raise HTTPException(422, "Comment cannot be blank")
+    comment = AlarmComment(alarm_id=alarm_id, text=body.text.strip())
+    session.add(comment)
+    session.commit()
+    return _dump(comment, ["id", "text", "created_at"])
+
+
 @router.get("/alarms-stream")
 async def alarm_stream(request: Request, after_id: int = 0):
     """Server-sent events: pushes new alarms as they arrive (live view)."""
@@ -142,6 +172,76 @@ async def alarm_stream(request: Request, after_id: int = 0):
             await asyncio.sleep(2)
 
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+# -- investigation cases -------------------------------------------------------
+class CaseBlock(BaseModel):
+    kind: str = Field(pattern="^(evidence|text|image)$")
+    title: str = Field(default="", max_length=300)
+    group: str = Field(default="", max_length=300)
+    content: str = Field(default="", max_length=3000000)
+
+
+class CaseIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    labels: str = Field(default="", max_length=1000)
+    blocks: list[CaseBlock] = Field(default_factory=list, max_length=200)
+
+
+class CaseUpdate(CaseIn):
+    revision: int = Field(ge=1)
+
+
+CASE_FIELDS = ["id", "title", "labels", "blocks", "revision", "created_at", "updated_at"]
+
+
+@router.get("/cases")
+def list_cases(session: Session = Depends(get_session)):
+    rows = session.execute(
+        select(InvestigationCase.id, InvestigationCase.title, InvestigationCase.revision, InvestigationCase.updated_at)
+        .order_by(InvestigationCase.updated_at.desc())
+    ).mappings().all()
+    return [dict(row) for row in rows]
+
+
+@router.post("/cases", status_code=201)
+def create_case(body: CaseIn, session: Session = Depends(get_session)):
+    if not body.title.strip():
+        raise HTTPException(422, "Title cannot be blank")
+    case = InvestigationCase(**body.model_dump())
+    session.add(case)
+    session.commit()
+    return _dump(case, CASE_FIELDS)
+
+
+@router.get("/cases/{case_id}")
+def get_case(case_id: int, session: Session = Depends(get_session)):
+    return _dump(session.get(InvestigationCase, case_id) or _404(), CASE_FIELDS)
+
+
+@router.put("/cases/{case_id}")
+def update_case(case_id: int, body: CaseUpdate, session: Session = Depends(get_session)):
+    if not body.title.strip():
+        raise HTTPException(422, "Title cannot be blank")
+    values = body.model_dump(exclude={"revision"})
+    result = session.execute(
+        update(InvestigationCase)
+        .where(InvestigationCase.id == case_id, InvestigationCase.revision == body.revision)
+        .values(**values, revision=InvestigationCase.revision + 1, updated_at=utcnow())
+    )
+    if not result.rowcount:
+        if not session.get(InvestigationCase, case_id):
+            raise HTTPException(404)
+        raise HTTPException(409, "Case changed elsewhere; reload it before saving")
+    session.commit()
+    return _dump(session.get(InvestigationCase, case_id), CASE_FIELDS)
+
+
+@router.delete("/cases/{case_id}", status_code=204)
+def delete_case(case_id: int, session: Session = Depends(get_session)):
+    case = session.get(InvestigationCase, case_id) or _404()
+    session.delete(case)
+    session.commit()
 
 
 # -- connections and discovery ---------------------------------------------------

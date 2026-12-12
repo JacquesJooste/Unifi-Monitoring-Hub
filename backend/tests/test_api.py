@@ -62,3 +62,42 @@ def test_agents_seeded_and_run_endpoint(monkeypatch):
         assert calls[-1]["prompt"] == "What happened?"
         assert "answer the user's questions directly" in calls[-1]["system"]
         assert c.post("/api/agents", json={"name": "x", "system_prompt": "y", "tools": ["rm_rf"]}).status_code == 400
+
+
+def test_case_snapshots_and_revision_conflicts():
+    with TestClient(app) as c:
+        body = {"title": "ISP investigation", "labels": "network", "blocks": [
+            {"kind": "evidence", "title": "Alarm", "group": "Site A", "content": '{"message":"offline"}'},
+            {"kind": "text", "title": "Notes", "group": "", "content": "Please investigate."},
+        ]}
+        created = c.post("/api/cases", json=body)
+        assert created.status_code == 201
+        case = created.json()
+        assert c.get(f"/api/cases/{case['id']}").json()["blocks"] == body["blocks"]
+        assert c.get("/api/cases").json()[0]["id"] == case["id"]
+        updated = c.put(f"/api/cases/{case['id']}", json={**body, "revision": 1, "title": "Updated"})
+        assert updated.status_code == 200 and updated.json()["revision"] == 2
+        assert c.put(f"/api/cases/{case['id']}", json={**body, "revision": 1}).status_code == 409
+        assert c.get(f"/api/cases/{case['id']}").json()["title"] == "Updated"
+        assert c.put("/api/cases/999", json={**body, "revision": 1}).status_code == 404
+        assert c.post("/api/cases", json={"title": " "}).status_code == 422
+        assert c.post("/api/cases", json={"title": "Case", "blocks": [{"kind": "invalid"}]}).status_code == 422
+
+
+def test_case_delete():
+    with TestClient(app) as c:
+        case = c.post("/api/cases", json={"title": "Old case"}).json()
+        assert c.delete(f"/api/cases/{case['id']}").status_code == 204
+        assert c.get(f"/api/cases/{case['id']}").status_code == 404
+        assert c.get("/api/cases").json() == []
+        assert c.delete(f"/api/cases/{case['id']}").status_code == 404
+
+
+def test_alarm_comments_are_local_and_persistent():
+    with TestClient(app) as c:
+        alarm_id = c.post("/api/webhooks/unifi/tok", json={"name": "Test"}).json()["id"]
+        assert c.post(f"/api/alarms/{alarm_id}/comments", json={"text": "  Investigating  "}).status_code == 201
+        assert c.get(f"/api/alarms/{alarm_id}/comments").json()[0]["text"] == "Investigating"
+        assert c.post(f"/api/alarms/{alarm_id}/comments", json={"text": " "}).status_code == 422
+        assert c.get("/api/alarms/999/comments").status_code == 404
+        assert c.post("/api/alarms/999/comments", json={"text": "No alarm"}).status_code == 404

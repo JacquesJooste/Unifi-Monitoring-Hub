@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import runtime
 from ..auth import (ADMIN_ROLE, COOKIE, MIN_PASSWORD, PERMISSIONS, CurrentUser, active_admins, authenticate,
                     check_password_rules, clear_failures, current_user, current_user_for, end_session, end_user_sessions,
-                    hash_password, needs_setup, record_failure, require, set_session_cookie, start_session, throttled,
+                    hash_password, lock_admin_state, needs_setup, record_failure, require, set_session_cookie, start_session, throttled,
                     verify_password)
 from ..db import get_session
 from ..models import Role, User
@@ -60,6 +60,7 @@ def login(body: LoginIn, request: Request, response: Response, session: Session 
 @router.post("/auth/setup", status_code=201)
 def first_run_setup(body: SetupIn, request: Request, response: Response, session: Session = Depends(get_session)):
     """Create the first administrator. Only possible while the hub has no users at all."""
+    lock_admin_state(session)
     if not needs_setup(session):
         raise HTTPException(409, "The hub already has users; sign in instead")
     _check_username(body.username)
@@ -154,6 +155,7 @@ def create_user(body: UserIn, session: Session = Depends(get_session)):
 @router.patch("/users/{user_id}")
 def update_user(user_id: int, body: UserPatch, me: CurrentUser = Depends(require("admin")),
                 session: Session = Depends(get_session)):
+    lock_admin_state(session)
     u = session.get(User, user_id) or _404()
     if body.role_id is not None and not session.get(Role, body.role_id):
         raise HTTPException(422, "Unknown role")
@@ -172,19 +174,20 @@ def update_user(user_id: int, body: UserPatch, me: CurrentUser = Depends(require
     if body.password:
         check_password_rules(body.password)
         u.password_hash = hash_password(body.password)
-        if u.id != me.id:
-            end_user_sessions(session, u.id)
+        end_user_sessions(session, u.id)
     session.commit()
     return _user_out(session, u)
 
 
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, me: CurrentUser = Depends(require("admin")), session: Session = Depends(get_session)):
+    lock_admin_state(session)
     u = session.get(User, user_id) or _404()
     if u.id == me.id:
         raise HTTPException(409, "You can't delete your own account")
     if not active_admins(session, exclude_user=u.id):
         raise HTTPException(409, "This is the last active administrator")
+    end_user_sessions(session, u.id)
     session.delete(u)
     session.commit()
 
@@ -228,6 +231,7 @@ def create_role(body: RoleIn, session: Session = Depends(get_session)):
 
 @router.put("/roles/{role_id}", dependencies=[Depends(require("admin"))])
 def update_role(role_id: int, body: RoleIn, session: Session = Depends(get_session)):
+    lock_admin_state(session)
     r = session.get(Role, role_id) or _404()
     if r.name == ADMIN_ROLE:
         raise HTTPException(409, "The Administrator role always has every permission and can't be changed")

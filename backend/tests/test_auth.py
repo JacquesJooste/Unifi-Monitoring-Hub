@@ -1,10 +1,15 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app import auth
 from app.config import get_settings
+from app.db import SessionLocal
 from app.main import app
-from app.models import AppSetting, User
+from app.models import AppSetting, User, UserSession
 
 from .fixtures import hub_client
 
@@ -67,6 +72,110 @@ def test_first_run_setup_only_when_there_are_no_users(monkeypatch, session):
         assert r.status_code == 201 and r.json()["user"]["role"] == "Administrator"
         assert c.get("/api/users").status_code == 200  # signed in by setup
         assert c.post("/api/auth/setup", json={"username": "x2", "password": "long-enough"}).status_code == 409
+
+
+def test_concurrent_first_run_setup_creates_only_one_admin(monkeypatch, session):
+    session.query(User).delete()
+    session.commit()
+    monkeypatch.setattr(get_settings(), "hub_password", "")
+    barrier = Barrier(3)
+
+    with TestClient(app) as first, TestClient(app) as second:
+        def enroll(client, username):
+            barrier.wait()
+            return client.post("/api/auth/setup", json={"username": username, "password": "long-enough"})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            requests = [
+                pool.submit(enroll, first, "ops-one"),
+                pool.submit(enroll, second, "ops-two"),
+            ]
+            barrier.wait()
+            responses = [request.result() for request in requests]
+
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    assert session.query(User).count() == 1
+
+
+@pytest.mark.parametrize("second_operation", ["delete", "role_update"])
+def test_admin_removals_share_transactional_serialization(second_operation):
+    with hub_client() as admin:
+        admin_role = _role_id(admin, "Administrator")
+        first = next(user for user in admin.get("/api/users").json() if user["username"] == "admin")
+        if second_operation == "role_update":
+            role = admin.post("/api/roles", json={"name": "Custom admin", "permissions": ["admin"]}).json()
+            second = admin.post("/api/users", json={"username": "second-admin", "password": "second-pass",
+                                                    "role_id": role["id"]}).json()
+        else:
+            second = admin.post("/api/users", json={"username": "second-admin", "password": "second-pass",
+                                                    "role_id": admin_role}).json()
+
+    first_client = hub_client(auth=("admin", "test-pass"))
+    second_client = hub_client(auth=("second-admin", "second-pass"))
+    barrier = Barrier(3)
+
+    def remove_first_admin():
+        barrier.wait()
+        return second_client.patch(f"/api/users/{first['id']}", json={"is_active": False})
+
+    def remove_second_admin():
+        barrier.wait()
+        if second_operation == "delete":
+            return first_client.delete(f"/api/users/{second['id']}")
+        return second_client.put(f"/api/roles/{second['role_id']}", json={
+            "name": "Custom admin", "permissions": [],
+        })
+
+    with first_client, second_client, ThreadPoolExecutor(max_workers=2) as pool:
+        first_request = pool.submit(remove_first_admin)
+        second_request = pool.submit(remove_second_admin)
+        barrier.wait()
+        responses = [first_request.result(), second_request.result()]
+
+    expected_statuses = [200, 409] if second_operation == "role_update" else [204, 409]
+    assert sorted(response.status_code for response in responses) == expected_statuses
+
+
+def test_admin_password_reset_and_delete_revoke_user_sessions():
+    with hub_client() as admin:
+        role_id = _role_id(admin, "Viewer")
+        user = admin.post("/api/users", json={"username": "reset-target", "password": "original-pass",
+                                              "role_id": role_id}).json()
+        with TestClient(app) as target:
+            assert target.post("/api/auth/login", json={"username": "reset-target",
+                                                        "password": "original-pass"}).status_code == 200
+            assert target.get("/api/alarms").status_code == 200
+            assert _user_session_count(user["id"]) == 1
+
+            assert admin.patch(f"/api/users/{user['id']}", json={"password": "changed-pass"}).status_code == 200
+            assert target.get("/api/alarms").status_code == 401
+            assert _user_session_count(user["id"]) == 0
+            assert target.post("/api/auth/login", json={"username": "reset-target",
+                                                        "password": "changed-pass"}).status_code == 200
+            assert target.get("/api/alarms").status_code == 200
+            assert _user_session_count(user["id"]) == 1
+
+            assert admin.delete(f"/api/users/{user['id']}").status_code == 204
+            assert target.get("/api/alarms").status_code == 401
+            assert _user_session_count(user["id"]) == 0
+
+
+def _user_session_count(user_id: int) -> int:
+    with SessionLocal() as session:
+        return session.query(UserSession).filter(UserSession.user_id == user_id).count()
+
+
+def test_admin_resetting_own_password_revokes_all_sessions():
+    with TestClient(app) as first, TestClient(app) as second:
+        assert _sign_in(first).status_code == 200
+        assert _sign_in(second).status_code == 200
+        user_id = first.get("/api/auth/me").json()["id"]
+        assert _user_session_count(user_id) == 2
+
+        assert first.patch(f"/api/users/{user_id}", json={"password": "new-password"}).status_code == 200
+        assert _user_session_count(user_id) == 0
+        assert first.get("/api/auth/me").status_code == 401
+        assert second.get("/api/auth/me").status_code == 401
 
 
 def test_roles_control_configuration_grafana_and_administration():

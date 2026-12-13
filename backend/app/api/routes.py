@@ -3,13 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from .. import __version__
@@ -181,6 +182,7 @@ async def alarm_stream(request: Request, after_id: int = 0):
 
 # -- investigation cases -------------------------------------------------------
 class CaseBlock(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=100)
     kind: str = Field(pattern="^(evidence|text|image)$")
     # Where evidence came from, so the report can lay it out to suit: an alarm, a site snapshot,
     # an AI summary or an AI conversation. Empty for notes, images and older evidence.
@@ -208,6 +210,15 @@ class CaseUpdate(CaseIn):
 CASE_FIELDS = ["id", "title", "labels", "summary", "blocks", "revision", "created_by", "created_at", "updated_at"]
 
 
+def _is_sqlite_lock_error(exc: OperationalError) -> bool:
+    original = exc.orig
+    code = getattr(original, "sqlite_errorcode", None)
+    if code is not None and (code & 0xFF) in (5, 6):  # SQLITE_BUSY / SQLITE_LOCKED
+        return True
+    message = str(original).lower()
+    return any(text in message for text in ("database is locked", "database table is locked", "database schema is locked"))
+
+
 @router.get("/cases")
 def list_cases(session: Session = Depends(get_session)):
     rows = session.execute(
@@ -229,7 +240,45 @@ def create_case(body: CaseIn, user: CurrentUser = Depends(current_user), session
 
 @router.get("/cases/{case_id}")
 def get_case(case_id: int, session: Session = Depends(get_session)):
-    return _dump(session.get(InvestigationCase, case_id) or _404(), CASE_FIELDS)
+    case = _ensure_case_block_ids(case_id, session) or _404()
+    return _dump(case, CASE_FIELDS)
+
+
+def _ensure_case_block_ids(case_id: int, session: Session) -> InvestigationCase | None:
+    """Persist identifiers for blocks created before block IDs were introduced."""
+    for _ in range(5):
+        try:
+            row = session.execute(
+                select(InvestigationCase.revision, InvestigationCase.blocks)
+                .where(InvestigationCase.id == case_id)
+            ).one_or_none()
+            if row is None:
+                return None
+            blocks = row.blocks or []
+            normalized = []
+            changed = False
+            for block in blocks:
+                item = dict(block)
+                if not item.get("id"):
+                    item["id"] = str(uuid4())
+                    changed = True
+                normalized.append(item)
+            if not changed:
+                return session.get(InvestigationCase, case_id)
+            result = session.execute(
+                update(InvestigationCase)
+                .where(InvestigationCase.id == case_id, InvestigationCase.revision == row.revision)
+                .values(blocks=normalized, revision=InvestigationCase.revision + 1, updated_at=utcnow())
+            )
+            if result.rowcount:
+                session.commit()
+                return session.get(InvestigationCase, case_id)
+            session.rollback()
+        except OperationalError as exc:
+            session.rollback()
+            if not _is_sqlite_lock_error(exc):
+                raise
+    raise HTTPException(409, "Case changed elsewhere; reload it before saving")
 
 
 @router.put("/cases/{case_id}")
@@ -261,19 +310,34 @@ class EvidenceIn(BaseModel):
 def add_case_evidence(case_id: int, body: EvidenceIn, user: CurrentUser = Depends(current_user),
                       session: Session = Depends(get_session)):
     """Append one piece of evidence on the server, so "Add to case" never races an edit in progress."""
-    case = session.get(InvestigationCase, case_id) or _404()
-    if len(case.blocks or []) >= 200:
-        raise HTTPException(422, "This case is full (200 items)")
     content = json.dumps(body.data, default=str)
     if len(content) > 3000000:
         raise HTTPException(422, "That evidence is too large")
     block = CaseBlock(kind="evidence", source=body.source, title=body.title, group=body.group, content=content,
                       added_by=user.display_name or user.username, added_at=utcnow().isoformat(timespec="seconds"))
-    case.blocks = [*(case.blocks or []), block.model_dump()]
-    case.revision += 1
-    case.updated_at = utcnow()
-    session.commit()
-    return {"id": case.id, "title": case.title, "revision": case.revision, "blocks": len(case.blocks)}
+    for _ in range(5):
+        case = _ensure_case_block_ids(case_id, session) or _404()
+        blocks = case.blocks or []
+        if len(blocks) >= 200:
+            raise HTTPException(422, "This case is full (200 items)")
+        appended = [*blocks, block.model_dump()]
+        revision = case.revision
+        try:
+            result = session.execute(
+                update(InvestigationCase)
+                .where(InvestigationCase.id == case_id, InvestigationCase.revision == revision)
+                .values(blocks=appended, revision=InvestigationCase.revision + 1, updated_at=utcnow())
+            )
+            if result.rowcount:
+                session.commit()
+                return {"id": case.id, "title": case.title, "revision": revision + 1, "blocks": len(appended)}
+        except OperationalError as exc:
+            session.rollback()
+            if not _is_sqlite_lock_error(exc):
+                raise
+            continue
+        session.rollback()
+    raise HTTPException(409, "Case changed repeatedly; retry adding evidence")
 
 
 @router.delete("/cases/{case_id}", status_code=204)
@@ -527,7 +591,7 @@ RUN_FIELDS = ["id", "agent_id", "provider", "model", "site_id", "window_start", 
 class AgentIn(BaseModel):
     name: str
     description: str | None = None
-    provider: str = Field(default="anthropic", pattern="^(anthropic|openai|ollama)$")
+    provider: str | None = Field(default=None, pattern="^(anthropic|openai|ollama)$")
     model: str | None = None
     system_prompt: str
     tools: list[str] = Field(default_factory=lambda: list(TOOL_NAMES))
@@ -549,7 +613,7 @@ def create_agent(body: AgentIn, session: Session = Depends(get_session)):
     unknown = set(body.tools) - set(TOOL_NAMES)
     if unknown:
         raise HTTPException(400, f"unknown tools: {sorted(unknown)}")
-    agent = Agent(**body.model_dump())
+    agent = Agent(**{**body.model_dump(), "provider": body.provider or get_settings().default_llm_provider})
     session.add(agent)
     session.commit()
     return _dump(agent, AGENT_FIELDS)

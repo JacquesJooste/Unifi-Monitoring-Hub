@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 import anyio
 from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -150,6 +150,18 @@ def active_admins(session: Session, exclude_user: int | None = None) -> int:
     if exclude_user is not None:
         q = q.where(User.id != exclude_user)
     return session.scalar(q) or 0
+
+
+def lock_admin_state(session: Session) -> None:
+    """Serialize setup and transactions that can remove the last active administrator.
+
+    Updating the stable built-in Administrator row to its existing primary key takes a
+    row lock on PostgreSQL and a write lock on SQLite, without changing stored data.
+    """
+    session.execute(
+        update(Role).where(Role.name == ADMIN_ROLE).values(id=Role.id)
+        .execution_options(synchronize_session=False)
+    )
 
 
 # -- sessions ------------------------------------------------------------------------

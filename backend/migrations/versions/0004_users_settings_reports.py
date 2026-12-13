@@ -22,11 +22,11 @@ def upgrade() -> None:
     columns = {t: {c["name"] for c in inspector.get_columns(t)} for t in ("alarm_comments", "investigation_cases")}
     if "author" not in columns["alarm_comments"]:
         with op.batch_alter_table("alarm_comments") as batch:
-            batch.add_column(sa.Column("author", sa.String(length=100), nullable=True))
+            batch.add_column(sa.Column("author", sa.String(length=200), nullable=True))
     if "summary" not in columns["investigation_cases"]:
         with op.batch_alter_table("investigation_cases") as batch:
             batch.add_column(sa.Column("summary", sa.Text(), nullable=False, server_default=""))
-            batch.add_column(sa.Column("created_by", sa.String(length=100), nullable=True))
+            batch.add_column(sa.Column("created_by", sa.String(length=200), nullable=True))
 
 
 def _create_auth_tables() -> None:

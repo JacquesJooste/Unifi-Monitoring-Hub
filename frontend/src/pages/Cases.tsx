@@ -10,11 +10,37 @@ import type { Case, CaseBlock } from "../types";
 interface CaseSummary { id: number; title: string; revision: number; updated_at: string }
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-/** Evidence added from elsewhere while this case was being edited: kept rather than overwritten. */
-function mergeNewEvidence(local: Case, server: Case): Case {
-  const known = new Set(local.blocks.map((b) => `${b.added_at}|${b.title}`));
-  const added = server.blocks.filter((b) => b.added_at && !known.has(`${b.added_at}|${b.title}`));
-  return { ...local, revision: server.revision, blocks: [...local.blocks, ...added] };
+function newBlockId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sameBlock(a: CaseBlock, b: CaseBlock): boolean {
+  return JSON.stringify([a.id, a.kind, a.source || "", a.title, a.group, a.content,
+    a.note || "", a.added_by || "", a.added_at || ""]) ===
+    JSON.stringify([b.id, b.kind, b.source || "", b.title, b.group, b.content,
+      b.note || "", b.added_by || "", b.added_at || ""]);
+}
+
+/** Keep local edits while rebasing only appends made against the unchanged server copy. */
+function mergeConcurrentAppends(original: Case, local: Case, server: Case): Case | null {
+  if (local.id !== original.id || server.id !== original.id ||
+      server.title !== original.title || server.labels !== original.labels || server.summary !== original.summary ||
+      server.blocks.length < original.blocks.length ||
+      !original.blocks.every((block, i) => sameBlock(block, server.blocks[i]))) return null;
+  const serverAdded = server.blocks.slice(original.blocks.length);
+  const knownLocal = new Map(local.blocks.map((block) => [block.id, block]));
+  const addedIds = new Set(original.blocks.map((block) => block.id));
+  const toMerge: CaseBlock[] = [];
+  for (const block of serverAdded) {
+    if (block.kind !== "evidence" || !block.added_at || !block.id || addedIds.has(block.id)) return null;
+    addedIds.add(block.id);
+    const localBlock = knownLocal.get(block.id);
+    if (localBlock && !sameBlock(localBlock, block)) return null;
+    if (!localBlock) toMerge.push(block);
+  }
+  return { ...local, revision: server.revision, blocks: [...local.blocks, ...toMerge] };
 }
 
 export default function Cases() {
@@ -22,6 +48,7 @@ export default function Cases() {
   const toast = useToast();
   const [list, setList] = useState<CaseSummary[] | null>(null);
   const [c, setC] = useState<Case | null>(null);
+  const [original, setOriginal] = useState<Case | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -30,9 +57,9 @@ export default function Cases() {
   const loadList = () => get<CaseSummary[]>("/api/cases").then(setList).catch(() => setList([]));
   useEffect(() => { loadList(); }, [version]);
   useEffect(() => {
-    if (!activeId) { setC(null); return; }
+    if (!activeId) { setC(null); setOriginal(null); return; }
     if (dirty && c?.id === activeId) return; // merged on save instead
-    get<Case>(`/api/cases/${activeId}`).then((x) => { setC(x); setDirty(false); }).catch(() => setActiveId(null));
+    get<Case>(`/api/cases/${activeId}`).then((x) => { setC(x); setOriginal(x); setDirty(false); }).catch(() => setActiveId(null));
   }, [activeId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
@@ -42,7 +69,9 @@ export default function Cases() {
 
   const select = (id: number | null) => {
     if (dirty && !confirm("Discard unsaved changes to this case?")) return;
-    setDirty(false); setError(""); setPreview(false); setActiveId(id);
+    setDirty(false); setError(""); setPreview(false);
+    if (id !== activeId) setOriginal(null);
+    setActiveId(id);
   };
   const edit = (patch: Partial<Case>) => { if (c) { setC({ ...c, ...patch }); setDirty(true); } };
   const editBlock = (i: number, patch: Partial<CaseBlock>) => c && edit({ blocks: c.blocks.map((b, n) => (n === i ? { ...b, ...patch } : b)) });
@@ -56,7 +85,7 @@ export default function Cases() {
   const create = async () => {
     if (dirty && !confirm("Discard unsaved changes to this case?")) return;
     const x = await post<Case>("/api/cases", { title: "New investigation", labels: "", summary: "", blocks: [] });
-    setDirty(false); setPreview(false); setActiveId(x.id); setC(x); loadList();
+    setDirty(false); setPreview(false); setActiveId(x.id); setC(x); setOriginal(x); loadList();
   };
   const save = async (): Promise<boolean> => {
     if (!c) return false;
@@ -67,12 +96,15 @@ export default function Cases() {
       for (let attempt = 0; ; attempt++) {
         try {
           const x = await put<Case>(`/api/cases/${c.id}`, body);
-          setC(x); setDirty(false); loadList();
+          setC(x); setOriginal(x); setDirty(false); loadList();
           toast(body.blocks.length > c.blocks.length ? "Case saved, including evidence added while you were editing" : "Case saved");
           return true;
         } catch (e) {
-          if (!(e instanceof ApiError && e.status === 409) || attempt > 0) throw e;
-          body = mergeNewEvidence(c, await get<Case>(`/api/cases/${c.id}`));
+          if (!(e instanceof ApiError && e.status === 409) || attempt > 0 || !original) throw e;
+          const server = await get<Case>(`/api/cases/${c.id}`);
+          const merged = mergeConcurrentAppends(original, c, server);
+          if (!merged) throw e;
+          body = merged;
         }
       }
     } catch (e) {
@@ -89,7 +121,7 @@ export default function Cases() {
     if (!file || !c) return;
     if (!IMAGE_TYPES.includes(file.type) || file.size > 2 * 1024 * 1024) { setError("Choose a PNG, JPEG, GIF or WebP image no larger than 2 MB."); return; }
     const reader = new FileReader();
-    reader.onload = () => edit({ blocks: [...c.blocks, { kind: "image", title: file.name.replace(/\.[a-z]+$/i, ""), group: "", content: String(reader.result), note: "" }] });
+    reader.onload = () => edit({ blocks: [...c.blocks, { id: newBlockId(), kind: "image", title: file.name.replace(/\.[a-z]+$/i, ""), group: "", content: String(reader.result), note: "" }] });
     reader.onerror = () => setError("Could not read the image.");
     reader.readAsDataURL(file);
   };
@@ -144,7 +176,7 @@ export default function Cases() {
                     const kind = blockKind(b);
                     const Icon = kind.icon;
                     return (
-                      <div key={i} className={`case-block kind-${b.kind === "evidence" ? b.source || "evidence" : b.kind}`}>
+                      <div key={b.id} className={`case-block kind-${b.kind === "evidence" ? b.source || "evidence" : b.kind}`}>
                         <div className="row" style={{ justifyContent: "space-between" }}>
                           <span className="kind"><Icon aria-hidden />{kind.label}{b.added_by && <span className="muted"> · added by {b.added_by}{b.added_at ? `, ${ago(b.added_at)}` : ""}</span>}</span>
                           <div className="row">
@@ -179,7 +211,7 @@ export default function Cases() {
                     );
                   })}
                   <div className="row">
-                    <button className="btn secondary sm" onClick={() => edit({ blocks: [...c.blocks, { kind: "text", title: "Notes", group: "", content: "", note: "" }] })}><Plus aria-hidden />Notes</button>
+                    <button className="btn secondary sm" onClick={() => edit({ blocks: [...c.blocks, { id: newBlockId(), kind: "text", title: "Notes", group: "", content: "", note: "" }] })}><Plus aria-hidden />Notes</button>
                     <label className="btn secondary sm"><ImagePlus aria-hidden />Image<input type="file" accept={IMAGE_TYPES.join(",")} hidden onChange={(e) => { addImage(e.target.files?.[0]); e.target.value = ""; }} /></label>
                     <span className="muted xs">Images up to 2 MB are stored with the case.</span>
                   </div>

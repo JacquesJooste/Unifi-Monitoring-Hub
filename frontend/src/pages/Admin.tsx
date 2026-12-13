@@ -36,7 +36,7 @@ const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic (Claude)"
 
 function SettingsTab() {
   const toast = useToast();
-  const { refresh } = useHub();
+  const { refresh, refreshConfig } = useHub();
   const [data, setData] = useState<SettingsData | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -50,9 +50,15 @@ function SettingsTab() {
     setBusy(true); setError("");
     try {
       const d = await put<SettingsData>("/api/admin/settings", body);
-      setData(d); setDraft({});
+      setData(d);
+      setDraft((current) => {
+        if (!body.reset) return {};
+        const remaining = { ...current };
+        body.reset.forEach((key) => delete remaining[key]);
+        return remaining;
+      });
       toast(d.changed?.length ? `Saved. ${d.changed.length} setting${d.changed.length === 1 ? "" : "s"} changed and in effect now.` : "Saved; nothing changed.");
-      refresh().catch(() => {});
+      await Promise.all([refresh().catch(() => {}), refreshConfig().catch(() => {})]);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const save = (e: FormEvent) => {

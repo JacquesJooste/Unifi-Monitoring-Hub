@@ -112,28 +112,36 @@ def test_admin_removals_share_transactional_serialization(second_operation):
 
     first_client = hub_client(auth=("admin", "test-pass"))
     second_client = hub_client(auth=("second-admin", "second-pass"))
-    barrier = Barrier(3)
+    from unittest.mock import patch
+
+    barrier = Barrier(2)
+
+    def synchronized_lock(session):
+        barrier.wait(timeout=10)
+        auth.lock_admin_state(session)
 
     def remove_first_admin():
-        barrier.wait()
         return second_client.patch(f"/api/users/{first['id']}", json={"is_active": False})
 
     def remove_second_admin():
-        barrier.wait()
         if second_operation == "delete":
             return first_client.delete(f"/api/users/{second['id']}")
         return second_client.put(f"/api/roles/{second['role_id']}", json={
             "name": "Custom admin", "permissions": [],
         })
 
-    with first_client, second_client, ThreadPoolExecutor(max_workers=2) as pool:
+    with first_client, second_client, patch("app.api.admin.lock_admin_state", synchronized_lock), ThreadPoolExecutor(max_workers=2) as pool:
         first_request = pool.submit(remove_first_admin)
         second_request = pool.submit(remove_second_admin)
-        barrier.wait()
         responses = [first_request.result(), second_request.result()]
 
-    expected_statuses = [200, 409] if second_operation == "role_update" else [204, 409]
-    assert sorted(response.status_code for response in responses) == expected_statuses
+    statuses = sorted(response.status_code for response in responses)
+    if second_operation == "role_update":
+        assert statuses == [200, 409]
+    else:
+        assert statuses in ([200, 409], [204, 409])
+    with SessionLocal() as session:
+        assert auth.active_admins(session) == 1
 
 
 def test_admin_password_reset_and_delete_revoke_user_sessions():

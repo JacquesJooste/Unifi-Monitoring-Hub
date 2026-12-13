@@ -39,7 +39,8 @@ workflows (trigger, AI step, alert) later.
 | Database | **PostgreSQL 16** | Clean relational tables, JSONB for raw payloads, native Grafana data source. TimescaleDB is a drop-in upgrade if time-series volume grows. SQLite works for local dev and tests. |
 | Scheduling | **APScheduler** inside the API process (one worker) | Polling and retention; move to a worker queue when workflows arrive. |
 | Schema | **Alembic** migrations, run on start | Existing proof-of-concept databases are stamped at the baseline and upgraded in place. |
-| Access | Optional HTTP Basic sign-in (`HUB_PASSWORD`) for UI and API; webhooks authenticated by URL token | Per-user accounts if the hub is shared beyond one operator team. |
+| Access | Per-user accounts with roles (Configuration, Grafana, Administration permissions); scrypt password hashes; server-side sessions in an HttpOnly, SameSite=Lax cookie; HTTP Basic for scripts; webhooks authenticated by URL token | SSO (OIDC) if a client needs it. |
+| Settings | `.env` supplies starting values; administrators override polling, retention, webhook token, UniFi API address, AI providers and the Grafana address in the hub (`app_settings` table, secrets encrypted), applied live | |
 | Dashboards | **React + react-grid-layout + Apache ECharts** in the hub; **Grafana OSS** optional | Branded, mobile-friendly, no extra service; queries are validated server-side (no SQL from the browser). Grafana stays for ad-hoc SQL exploration; it is AGPLv3 and runs unmodified. |
 | LLM | Own thin provider layer: **Anthropic SDK** for Claude, **OpenAI Responses API** for OpenAI, OpenAI SDK pointed at Ollama's chat-completions-compatible `/v1` endpoint for local models | Provider-specific tool-calling loops, no heavy framework lock-in. Hub data is exposed as tools, so the same tools can later be published as an MCP server. |
 | Secrets | API keys encrypted at rest with Fernet (`HUB_SECRET_KEY`) | Keeps client keys out of plain text in the DB. |

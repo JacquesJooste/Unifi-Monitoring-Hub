@@ -51,3 +51,18 @@ def handler(request: httpx.Request) -> httpx.Response:
 
 
 transport = httpx.MockTransport(handler)
+
+
+ADMIN = ("admin", "test-pass")
+
+
+def hub_client(auth=ADMIN):
+    """A test client signed in as the administrator that HUB_USERNAME/HUB_PASSWORD create."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    c = TestClient(app)
+    if auth:
+        c.auth = auth
+    return c

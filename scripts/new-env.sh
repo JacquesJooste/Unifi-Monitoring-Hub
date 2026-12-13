@@ -10,4 +10,4 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) printf '%s\n' "$line" ;;
   esac
 done < .env.example > .env
-echo "Created .env with random secrets. Hub sign-in: user admin, password in HUB_PASSWORD."
+echo "Created .env with random secrets. First administrator: user admin, password in HUB_PASSWORD."

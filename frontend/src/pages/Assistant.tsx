@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Play, RotateCcw, Send } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { AlertTriangle, FolderPlus, Play, RotateCcw, Send, X } from "lucide-react";
+import { useAuth } from "../auth";
 import { get, post } from "../api";
 import { useCases } from "../cases";
 import { Badge, Empty, PageHead, Spinner } from "../components/ui";
 import { ago, when } from "../format";
 import { Markdown } from "../markdown";
 import { useHub } from "../state";
-import type { Run } from "../types";
+import type { AiConversationEvidence, AiSummaryEvidence } from "../report";
+import type { Alarm, Run } from "../types";
 
 interface Agent { id: number; name: string; description: string | null }
-interface ChatContext { agent_id: number; site_id: string | null; start: string; end: string; provider: string | null; model: string | null; findings: string | null; runId?: number }
+interface ChatContext {
+  agent_id: number; site_id: string | null; start: string; end: string; provider: string | null; model: string | null;
+  findings: string | null; runId?: number; alarm?: Alarm | null;
+}
 interface Msg { role: "user" | "assistant"; content: string }
 
 const PROVIDERS = [["", "Agent default"], ["anthropic", "Claude"], ["openai", "OpenAI"], ["ollama", "Ollama (local)"]];
@@ -27,7 +32,8 @@ async function waitForRun(id: number): Promise<Run> {
 export default function Assistant() {
   const { sites, siteName, config } = useHub();
   const { addEvidence } = useCases();
-  const [params] = useSearchParams();
+  const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agent, setAgent] = useState<number>(0);
   const [site, setSite] = useState(params.get("site") || "");
@@ -41,6 +47,7 @@ export default function Assistant() {
   const [ctx, setCtx] = useState<ChatContext | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [question, setQuestion] = useState("");
+  const [alarm, setAlarm] = useState<Alarm | null>(null);
   const log = useRef<HTMLDivElement>(null);
 
   const loadRuns = () => get<Run[]>("/api/runs").then(setRuns).catch(() => {});
@@ -50,9 +57,25 @@ export default function Assistant() {
   }, []);
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [msgs]);
 
+  // "Ask AI about this alarm": discuss one alarm, with the data window around when it happened.
+  const alarmParam = params.get("alarm");
+  useEffect(() => {
+    if (!alarmParam) { setAlarm(null); return; }
+    get<Alarm>(`/api/alarms/${alarmParam}`).then((a) => {
+      setAlarm(a); setRun(null); setMsgs([]);
+      if (a.site_id) setSite(a.site_id);
+      const t = new Date(a.event_time || a.received_at).getTime();
+      const end = new Date(Math.min(Date.now(), t + 12 * 3600000)), start = new Date(t - 12 * 3600000);
+      setCtx({ agent_id: agent, site_id: a.site_id, start: start.toISOString(), end: end.toISOString(), provider: provider || null, model: model || null, findings: null, alarm: a });
+      setQuestion("What most likely caused this alarm, is it still a problem, and what should we do about it?");
+    }).catch(() => setAlarm(null));
+  }, [alarmParam, agent]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clearAlarm = () => { setParams({}); setCtx(null); setMsgs([]); setQuestion(""); };
+
   const anyProvider = config && Object.values(config.providers).some((p) => p.configured);
 
   const show = (r: Run) => {
+    if (params.get("alarm")) setParams({});
     setRun(r);
     if (r.status === "succeeded") {
       setCtx({ agent_id: r.agent_id, site_id: r.site_id, start: r.window_start!, end: r.window_end!, provider: r.provider, model: r.model, findings: r.output, runId: r.id });
@@ -82,7 +105,12 @@ export default function Assistant() {
     const history = [...msgs, { role: "user" as const, content: q }];
     setMsgs(history); setQuestion(""); setBusy(true); setStatus("Thinking…");
     try {
-      const prompt = "Answer the last user question using the following findings and conversation as context:\n" + JSON.stringify({ findings: c.findings, messages: history });
+      const about = c.alarm ? {
+        alarm: { name: c.alarm.alarm_name, severity: c.alarm.severity, message: c.alarm.message, event_key: c.alarm.event_key,
+          device: c.alarm.device_name, device_mac: c.alarm.device_mac, site: siteName(c.alarm.site_id), time: c.alarm.event_time || c.alarm.received_at },
+      } : {};
+      const prompt = "Answer the last user question using the following " + (c.alarm ? "alarm, " : "") + "findings and conversation as context:\n"
+        + JSON.stringify({ ...about, findings: c.findings, messages: history });
       const r0 = await post<Run>(`/api/agents/${c.agent_id}/run`, { site_id: c.site_id, start: c.start, end: c.end, provider: c.provider, model: c.model, prompt, chat: true });
       const r = await waitForRun(r0.id);
       if (r.status !== "succeeded") throw new Error(r.error || `Run ${r.status}`);
@@ -91,10 +119,27 @@ export default function Assistant() {
     } catch (err) { setStatus((err as Error).message); setMsgs(msgs); setQuestion(q); } finally { setBusy(false); }
   };
 
+  const scopeName = (id: string | null | undefined) => (siteName(id) === "–" ? "All monitored sites" : siteName(id));
+  const addSummary = (r: Run) => addEvidence("ai_summary", `AI summary: ${scopeName(r.site_id)}`, r.site_id ? siteName(r.site_id) : "All sites", {
+    run_id: r.id, site_name: scopeName(r.site_id), window: { start: r.window_start, end: r.window_end }, provider: r.provider, model: r.model,
+    summary: r.output || "", data_used: [...new Set((r.tool_calls || []).map((t) => t.name))],
+  } satisfies AiSummaryEvidence);
+  const addConversation = (messages: Msg[]) => {
+    if (!ctx) return;
+    const first = messages.find((m) => m.role === "user")?.content || "";
+    const title = ctx.alarm ? `AI on alarm: ${ctx.alarm.alarm_name || ctx.alarm.event_key || `#${ctx.alarm.id}`}`
+      : `AI Q&A: ${first.length > 70 ? `${first.slice(0, 70)}…` : first}`;
+    addEvidence("ai_conversation", title, ctx.site_id ? siteName(ctx.site_id) : "All sites", {
+      site_name: scopeName(ctx.site_id), window: { start: ctx.start, end: ctx.end }, provider: ctx.provider, model: ctx.model,
+      summary_run_id: ctx.runId ?? null, alarm: ctx.alarm ? { id: ctx.alarm.id, name: ctx.alarm.alarm_name || ctx.alarm.event_key } : null, messages,
+    } satisfies AiConversationEvidence);
+  };
+  const answered = msgs.some((m) => m.role === "assistant");
+
   return (
     <>
       <PageHead title="AI assistant" sub="Summarise a site's health over a time window, then ask follow-up questions." />
-      {config && !anyProvider && <div className="notice" style={{ marginBottom: 16 }}>No AI provider is configured. Add <code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code> to <code>.env</code>, or run Ollama.</div>}
+      {config && !anyProvider && <div className="notice" style={{ marginBottom: 16 }}>No AI provider is configured. {can("admin") ? <>Add an Anthropic or OpenAI key, or an Ollama address, under <Link to="/admin">Administration → Settings</Link>.</> : "Ask a hub administrator to add an AI provider key."}</div>}
 
       <div className="card card-pad" style={{ marginBottom: 16 }}>
         <div className="grid-auto" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", alignItems: "end" }}>
@@ -114,7 +159,7 @@ export default function Assistant() {
             <section className="card">
               <div className="card-head">
                 <h2>{run ? `Summary · ${siteName(run.site_id) === "–" ? "All sites" : siteName(run.site_id)}` : "Summary"}</h2>
-                {run?.status === "succeeded" && <button className="btn secondary sm" onClick={() => addEvidence(`AI summary #${run.id}`, siteName(run.site_id), { run: run.id, window: [run.window_start, run.window_end], provider: run.provider, model: run.model, summary: run.output })}>Add to case</button>}
+                {run?.status === "succeeded" && <button className="btn secondary sm" onClick={() => addSummary(run)}><FolderPlus aria-hidden />Add to case</button>}
               </div>
               <div className="card-pad">
                 {busy && !run ? <div className="row"><Spinner />{status}</div>
@@ -127,15 +172,35 @@ export default function Assistant() {
           <section className="card">
             <div className="card-head">
               <h2>Conversation</h2>
-              <button className="btn ghost sm" onClick={() => { setCtx(null); setMsgs([]); setRun(null); }} disabled={busy}><RotateCcw aria-hidden />New</button>
+              <div className="row">
+                {answered && <button className="btn secondary sm" onClick={() => addConversation(msgs)} disabled={busy} title="Add the whole conversation to the open case"><FolderPlus aria-hidden />Add to case</button>}
+                <button className="btn ghost sm" onClick={() => { if (alarm) clearAlarm(); setCtx(null); setMsgs([]); setRun(null); }} disabled={busy}><RotateCcw aria-hidden />New</button>
+              </div>
             </div>
+            {ctx?.alarm && (
+              <div className="alarm-context">
+                <AlertTriangle aria-hidden />
+                <div className="grow"><b>{ctx.alarm.alarm_name || ctx.alarm.event_key || `Alarm #${ctx.alarm.id}`}</b>
+                  <div className="muted xs">{[ctx.alarm.device_name, siteName(ctx.alarm.site_id) === "–" ? null : siteName(ctx.alarm.site_id), when(ctx.alarm.event_time || ctx.alarm.received_at)].filter(Boolean).join(" · ")}</div></div>
+                <button className="btn ghost sm icon" onClick={clearAlarm} aria-label="Stop discussing this alarm" disabled={busy}><X aria-hidden /></button>
+              </div>
+            )}
             <p className="muted small" style={{ margin: 0, padding: "12px 16px 0" }}>
-              {ctx?.runId ? `Discussing summary #${ctx.runId}. Its site, window and provider are fixed for this conversation.`
+              {ctx?.alarm ? "Discussing this alarm, with hub data from 12 hours either side of it."
+                : ctx?.runId ? `Discussing summary #${ctx.runId}. Its site, window and provider are fixed for this conversation.`
                 : ctx ? `Conversation about ${siteName(ctx.site_id) === "–" ? "all monitored sites" : siteName(ctx.site_id)}.`
                 : "Ask anything about your sites using the selections above, or summarise first and discuss the findings."}
             </p>
             <div className="chat-log" ref={log} aria-live="polite">
-              {msgs.map((m, i) => <div key={i} className={`bubble ${m.role}`}>{m.role === "assistant" ? <Markdown text={m.content} /> : m.content}</div>)}
+              {msgs.map((m, i) => (
+                <div key={i} className={`bubble ${m.role}`}>
+                  {m.role === "assistant" ? <>
+                    <Markdown text={m.content} />
+                    <button className="bubble-action" onClick={() => addConversation(msgs.slice(Math.max(0, i - 1), i + 1))} disabled={busy}>
+                      <FolderPlus aria-hidden />Add this answer to case</button>
+                  </> : m.content}
+                </div>
+              ))}
               {busy && msgs.length > 0 && <div className="row muted small"><Spinner />{status}</div>}
             </div>
             <form onSubmit={ask} className="row" style={{ padding: 16, borderTop: "1px solid var(--border)" }}>

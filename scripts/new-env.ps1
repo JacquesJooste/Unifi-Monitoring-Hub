@@ -13,4 +13,4 @@ $lines = Get-Content .env.example | ForEach-Object {
 }
 # UTF-8 without BOM and LF endings, which Docker Compose reads reliably.
 [System.IO.File]::WriteAllText((Join-Path (Get-Location) ".env"), (($lines -join "`n") + "`n"))
-Write-Host "Created .env with random secrets. Hub sign-in: user admin, password in HUB_PASSWORD."
+Write-Host "Created .env with random secrets. First administrator: user admin, password in HUB_PASSWORD."

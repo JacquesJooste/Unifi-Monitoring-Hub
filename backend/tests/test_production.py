@@ -9,33 +9,18 @@ from app.main import app
 from app.models import SiteSnapshot
 from app.retention import prune
 
+from .fixtures import hub_client
+
 
 def _settings(monkeypatch, **values):
     for k, v in values.items():
         monkeypatch.setattr(get_settings(), k, v)
 
 
-def test_sign_in_protects_ui_and_api_but_not_webhooks(monkeypatch):
-    _settings(monkeypatch, hub_password="s3cret", hub_username="admin")
-    with TestClient(app) as c:
-        assert c.get("/").status_code == 401
-        assert c.get("/api/alarms").headers["www-authenticate"].startswith("Basic")
-        assert c.get("/api/alarms", auth=("admin", "wrong")).status_code == 401
-        assert c.get("/api/alarms", auth=("admin", "s3cret")).status_code == 200
-        assert c.get("/api/health").json()["status"] == "ok"
-        assert c.post("/api/webhooks/unifi/tok", json={"alarm": {"name": "x"}}).status_code == 202
-
-
-def test_sign_in_off_without_password(monkeypatch):
-    _settings(monkeypatch, hub_password="")
-    with TestClient(app) as c:
-        assert c.get("/api/alarms").status_code == 200
-
-
 def test_unsafe_settings_are_reported():
-    weak = Settings(hub_secret_key="", webhook_token="change-me", hub_password="")
-    assert len(weak.problems()) == 3
-    strong = Settings(hub_secret_key="k", webhook_token="x" * 32, hub_password="p")
+    weak = Settings(hub_secret_key="", webhook_token="change-me")
+    assert len(weak.problems()) == 2
+    strong = Settings(hub_secret_key="k", webhook_token="x" * 32)
     assert strong.problems() == []
 
 
@@ -88,7 +73,7 @@ def test_web_app_routes_fall_back_to_index(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text("<div id=root></div>")
     (tmp_path / "favicon.svg").write_text("<svg/>")
     monkeypatch.setattr(main, "WEB", tmp_path)
-    with TestClient(app) as c:
+    with hub_client() as c:
         assert c.get("/dashboards/3").text == "<div id=root></div>"
         assert c.get("/favicon.svg").text == "<svg/>"
         assert c.get("/../../etc/passwd").text == "<div id=root></div>"

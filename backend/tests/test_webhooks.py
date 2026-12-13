@@ -1,7 +1,8 @@
-from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import app  # noqa: F401
 from app.webhooks import map_payload
+
+from .fixtures import hub_client
 
 ALARM = {
     "alarm": {
@@ -65,7 +66,7 @@ def test_map_flat_network_webhook_parameters():
 
 
 def test_webhook_endpoint_stores_and_dedupes():
-    with TestClient(app) as c:
+    with hub_client() as c:
         assert c.post("/api/webhooks/unifi/wrong", json=ALARM).status_code == 404
         r = c.post("/api/webhooks/unifi/tok?site=site-a", json=ALARM)
         assert r.status_code == 202 and r.json()["duplicate"] is False

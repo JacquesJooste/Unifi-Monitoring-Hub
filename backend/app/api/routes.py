@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import __version__
+from ..auth import CurrentUser, current_user, require
 from ..config import get_settings
 from ..db import SessionLocal, get_session
 from ..llm.agent import run_agent
@@ -46,10 +47,10 @@ def health(session: Session = Depends(get_session)):
 
 
 @router.get("/config")
-def config():
+def config(user: CurrentUser = Depends(current_user)):
     s = get_settings()
     return {
-        "grafana_url": s.grafana_public_url,
+        "grafana_url": s.grafana_public_url if user.can("grafana") else "",
         "webhook_path": "/api/webhooks/unifi/<WEBHOOK_TOKEN>",
         "poll_interval_seconds": s.poll_interval_seconds,
         "version": __version__,
@@ -145,18 +146,19 @@ class CommentIn(BaseModel):
 def list_alarm_comments(alarm_id: int, session: Session = Depends(get_session)):
     session.get(AlarmEvent, alarm_id) or _404()
     comments = session.scalars(select(AlarmComment).where(AlarmComment.alarm_id == alarm_id).order_by(AlarmComment.id)).all()
-    return [_dump(c, ["id", "text", "created_at"]) for c in comments]
+    return [_dump(c, ["id", "text", "author", "created_at"]) for c in comments]
 
 
 @router.post("/alarms/{alarm_id}/comments", status_code=201)
-def add_alarm_comment(alarm_id: int, body: CommentIn, session: Session = Depends(get_session)):
+def add_alarm_comment(alarm_id: int, body: CommentIn, user: CurrentUser = Depends(current_user),
+                      session: Session = Depends(get_session)):
     session.get(AlarmEvent, alarm_id) or _404()
     if not body.text.strip():
         raise HTTPException(422, "Comment cannot be blank")
-    comment = AlarmComment(alarm_id=alarm_id, text=body.text.strip())
+    comment = AlarmComment(alarm_id=alarm_id, text=body.text.strip(), author=user.display_name or user.username)
     session.add(comment)
     session.commit()
-    return _dump(comment, ["id", "text", "created_at"])
+    return _dump(comment, ["id", "text", "author", "created_at"])
 
 
 @router.get("/alarms-stream")
@@ -180,14 +182,22 @@ async def alarm_stream(request: Request, after_id: int = 0):
 # -- investigation cases -------------------------------------------------------
 class CaseBlock(BaseModel):
     kind: str = Field(pattern="^(evidence|text|image)$")
+    # Where evidence came from, so the report can lay it out to suit: an alarm, a site snapshot,
+    # an AI summary or an AI conversation. Empty for notes, images and older evidence.
+    source: str = Field(default="", pattern="^(|alarm|site|ai_summary|ai_conversation)$")
     title: str = Field(default="", max_length=300)
     group: str = Field(default="", max_length=300)
     content: str = Field(default="", max_length=3000000)
+    # The analyst's commentary on a piece of evidence, printed with it.
+    note: str = Field(default="", max_length=20000)
+    added_by: str = Field(default="", max_length=200)
+    added_at: str = Field(default="", max_length=40)
 
 
 class CaseIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     labels: str = Field(default="", max_length=1000)
+    summary: str = Field(default="", max_length=20000)
     blocks: list[CaseBlock] = Field(default_factory=list, max_length=200)
 
 
@@ -195,7 +205,7 @@ class CaseUpdate(CaseIn):
     revision: int = Field(ge=1)
 
 
-CASE_FIELDS = ["id", "title", "labels", "blocks", "revision", "created_at", "updated_at"]
+CASE_FIELDS = ["id", "title", "labels", "summary", "blocks", "revision", "created_by", "created_at", "updated_at"]
 
 
 @router.get("/cases")
@@ -208,10 +218,10 @@ def list_cases(session: Session = Depends(get_session)):
 
 
 @router.post("/cases", status_code=201)
-def create_case(body: CaseIn, session: Session = Depends(get_session)):
+def create_case(body: CaseIn, user: CurrentUser = Depends(current_user), session: Session = Depends(get_session)):
     if not body.title.strip():
         raise HTTPException(422, "Title cannot be blank")
-    case = InvestigationCase(**body.model_dump())
+    case = InvestigationCase(**body.model_dump(), created_by=user.display_name or user.username)
     session.add(case)
     session.commit()
     return _dump(case, CASE_FIELDS)
@@ -240,6 +250,32 @@ def update_case(case_id: int, body: CaseUpdate, session: Session = Depends(get_s
     return _dump(session.get(InvestigationCase, case_id), CASE_FIELDS)
 
 
+class EvidenceIn(BaseModel):
+    source: str = Field(pattern="^(alarm|site|ai_summary|ai_conversation)$")
+    title: str = Field(default="", max_length=300)
+    group: str = Field(default="", max_length=300)
+    data: dict
+
+
+@router.post("/cases/{case_id}/evidence", status_code=201)
+def add_case_evidence(case_id: int, body: EvidenceIn, user: CurrentUser = Depends(current_user),
+                      session: Session = Depends(get_session)):
+    """Append one piece of evidence on the server, so "Add to case" never races an edit in progress."""
+    case = session.get(InvestigationCase, case_id) or _404()
+    if len(case.blocks or []) >= 200:
+        raise HTTPException(422, "This case is full (200 items)")
+    content = json.dumps(body.data, default=str)
+    if len(content) > 3000000:
+        raise HTTPException(422, "That evidence is too large")
+    block = CaseBlock(kind="evidence", source=body.source, title=body.title, group=body.group, content=content,
+                      added_by=user.display_name or user.username, added_at=utcnow().isoformat(timespec="seconds"))
+    case.blocks = [*(case.blocks or []), block.model_dump()]
+    case.revision += 1
+    case.updated_at = utcnow()
+    session.commit()
+    return {"id": case.id, "title": case.title, "revision": case.revision, "blocks": len(case.blocks)}
+
+
 @router.delete("/cases/{case_id}", status_code=204)
 def delete_case(case_id: int, session: Session = Depends(get_session)):
     case = session.get(InvestigationCase, case_id) or _404()
@@ -260,7 +296,7 @@ class ConnectionIn(DiscoverIn):
 CONN_FIELDS = ["id", "name", "base_url", "created_at", "last_sync_at", "last_error"]
 
 
-@router.post("/discover")
+@router.post("/discover", dependencies=[Depends(require("configure"))])
 def discover_preview(body: DiscoverIn):
     """Discover consoles and sites for an API key without saving anything."""
     try:
@@ -270,12 +306,12 @@ def discover_preview(body: DiscoverIn):
         raise HTTPException(status_code=502 if exc.status >= 500 else 400, detail=str(exc))
 
 
-@router.get("/connections")
+@router.get("/connections", dependencies=[Depends(require("configure"))])
 def list_connections(session: Session = Depends(get_session)):
     return [_dump(c, CONN_FIELDS) for c in session.scalars(select(Connection)).all()]
 
 
-@router.post("/connections", status_code=201)
+@router.post("/connections", status_code=201, dependencies=[Depends(require("configure"))])
 def create_connection(body: ConnectionIn, session: Session = Depends(get_session)):
     conn = Connection(
         name=body.name, api_key_encrypted=encrypt(body.api_key), base_url=body.base_url or get_settings().unifi_api_base
@@ -291,7 +327,7 @@ def create_connection(body: ConnectionIn, session: Session = Depends(get_session
     return {**_dump(conn, CONN_FIELDS), "discovered": found}
 
 
-@router.delete("/connections/{conn_id}", status_code=204)
+@router.delete("/connections/{conn_id}", status_code=204, dependencies=[Depends(require("configure"))])
 def delete_connection(conn_id: int, session: Session = Depends(get_session)):
     conn = session.get(Connection, conn_id)
     if not conn:
@@ -303,7 +339,7 @@ def delete_connection(conn_id: int, session: Session = Depends(get_session)):
     session.commit()
 
 
-@router.post("/connections/{conn_id}/discover")
+@router.post("/connections/{conn_id}/discover", dependencies=[Depends(require("configure"))])
 def rediscover(conn_id: int, session: Session = Depends(get_session)):
     conn = session.get(Connection, conn_id) or _404()
     try:
@@ -312,7 +348,7 @@ def rediscover(conn_id: int, session: Session = Depends(get_session)):
         raise HTTPException(400, str(exc))
 
 
-@router.post("/connections/{conn_id}/sync")
+@router.post("/connections/{conn_id}/sync", dependencies=[Depends(require("configure"))])
 def sync_now(conn_id: int, session: Session = Depends(get_session)):
     conn = session.get(Connection, conn_id) or _404()
     try:
@@ -361,7 +397,7 @@ class SitePatch(BaseModel):
     monitored: bool
 
 
-@router.patch("/sites/{site_id}")
+@router.patch("/sites/{site_id}", dependencies=[Depends(require("configure"))])
 def update_site(site_id: str, body: SitePatch, session: Session = Depends(get_session)):
     site = session.get(Site, site_id) or _404()
     site.monitored = body.monitored
@@ -508,7 +544,7 @@ def list_agents(session: Session = Depends(get_session)):
     return [_dump(a, AGENT_FIELDS) for a in session.scalars(select(Agent).order_by(Agent.id)).all()]
 
 
-@router.post("/agents", status_code=201)
+@router.post("/agents", status_code=201, dependencies=[Depends(require("configure"))])
 def create_agent(body: AgentIn, session: Session = Depends(get_session)):
     unknown = set(body.tools) - set(TOOL_NAMES)
     if unknown:

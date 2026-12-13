@@ -6,6 +6,7 @@ import { useCases } from "../cases";
 import { Badge, Empty, PageHead, Segmented, Sheet, Spinner } from "../components/ui";
 import { ago, num, severityLevel, when } from "../format";
 import { useHub } from "../state";
+import type { SiteEvidence } from "../report";
 import type { Issue, Site } from "../types";
 
 const RANK = { critical: 0, warning: 1, ok: 2, nodata: 3 } as const;
@@ -170,7 +171,12 @@ function SiteSheet({ site, level, issues, onClose }: { site: Site | null; level?
   return (
     <Sheet open={!!site} title={site?.name || site?.unifi_site_id || ""} onClose={close} footer={site && (
       <>
-        <button className="btn secondary" onClick={() => addEvidence(`Site: ${site.name || site.id}`, site.name || site.id, { site: site.name, console: site.host_name, latest: l })}>Add to case</button>
+        <button className="btn secondary" onClick={() => addEvidence("site", `Site snapshot: ${site.name || site.unifi_site_id}`, site.name || site.unifi_site_id, {
+          site: { name: site.name || site.unifi_site_id, unifi_name: site.description, console: site.host_name, timezone: site.timezone },
+          captured_at: new Date().toISOString(), level: level && level !== "nodata" ? level : null, latest: l ?? null,
+          issues: issues.map((i) => ({ level: i.level, title: i.title, detail: i.detail, since: i.since })),
+          offline_devices: (offline || []).map((d) => ({ name: d.name, model: d.model })),
+        } satisfies SiteEvidence)}>Add to case</button>
         <button className="btn" onClick={() => navigate(`/assistant?site=${encodeURIComponent(site.id)}`)}>Ask AI about this site</button>
       </>
     )}>

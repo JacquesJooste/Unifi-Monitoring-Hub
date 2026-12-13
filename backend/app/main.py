@@ -7,19 +7,17 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
 
-from . import __version__
+from . import __version__, runtime
+from .api.admin import router as admin_router
 from .api.routes import router
-from .auth import BasicAuthMiddleware
+from .auth import AuthMiddleware, seed_first_admin, seed_roles
 from .config import get_settings
 from .dashboards.templates import seed_templates
 from .db import SessionLocal, init_db
 from .llm.agent import seed_agents
-from .models import Connection
 from .retention import prune
-from .security import encrypt
-from .unifi.sync import discover_connection, sync_all
+from .unifi.sync import sync_all
 
 logging.basicConfig(level=get_settings().log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("hub")
@@ -37,22 +35,30 @@ ROOT = Path(__file__).resolve().parent
 
 
 def bootstrap() -> None:
-    """Migrate the database, seed the default agent and, if UNIFI_API_KEY is set, a first connection."""
-    s = get_settings()
-    for problem in s.problems():
-        log.warning("configuration: %s", problem)
+    """Migrate the database, apply settings saved in the hub and seed roles, agents and templates.
+
+    UniFi accounts are never created from .env: the hub starts with none and they are added in Setup.
+    """
     init_db()
+    s = get_settings()
     with SessionLocal() as session:
+        runtime.apply_saved(session)
+        seed_roles(session)
+        seed_first_admin(session)
         seed_agents(session, s.default_llm_provider)
         seed_templates(session)
-        if s.unifi_api_key and not session.scalars(select(Connection)).first():
-            conn = Connection(name="Default (from env)", api_key_encrypted=encrypt(s.unifi_api_key), base_url=s.unifi_api_base)
-            session.add(conn)
-            session.commit()
-            try:
-                log.info("discovered %s", discover_connection(session, conn))
-            except Exception as exc:
-                log.warning("initial discovery failed: %s", exc)
+    for problem in s.problems():
+        log.warning("configuration: %s", problem)
+
+
+def _reschedule(scheduler: BackgroundScheduler):
+    def listener(changed: set[str]) -> None:
+        if "poll_interval_seconds" in changed:
+            seconds = get_settings().poll_interval_seconds
+            scheduler.reschedule_job("unifi-sync", trigger="interval", seconds=seconds)
+            log.info("poll interval changed to %s s", seconds)
+
+    return listener
 
 
 @asynccontextmanager
@@ -67,14 +73,17 @@ async def lifespan(app: FastAPI):
         scheduler.add_job(prune, "interval", hours=6, args=[SessionLocal], id="retention",
                           max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
         scheduler.start()
+        runtime.listeners.append(_reschedule(scheduler))
     yield
     if scheduler:
+        runtime.listeners.clear()
         scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="UniFi Monitoring Hub", version=__version__, lifespan=lifespan)
-app.add_middleware(BasicAuthMiddleware)
+app.add_middleware(AuthMiddleware)
 app.include_router(router)
+app.include_router(admin_router)
 
 
 def _web_dir() -> Path | None:

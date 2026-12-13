@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Connection, Device, Host, IspMetric, Site, SiteSnapshot, utcnow
 from ..security import decrypt
-from .client import UnifiClient, host_display_name, site_display_name
+from .client import UnifiClient, host_display_name, site_display_name, site_label
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +90,11 @@ def upsert_hosts(session: Session, conn: Connection, hosts: list[dict]) -> None:
 
 
 def upsert_sites(session: Session, conn: Connection, sites: list[dict]) -> list[Site]:
+    """Upsert sites. Run after ``upsert_hosts``: sites are named after their console."""
     rows = []
+    per_console: dict[str | None, int] = {}
+    for s in sites:
+        per_console[s.get("hostId")] = per_console.get(s.get("hostId"), 0) + 1
     for s in sites:
         meta = s.get("meta") or {}
         key = site_key(s.get("hostId"), s["siteId"])
@@ -98,8 +102,10 @@ def upsert_sites(session: Session, conn: Connection, sites: list[dict]) -> list[
         row.unifi_site_id = s["siteId"]
         row.connection_id = conn.id
         row.host_id = s.get("hostId")
-        row.name = site_display_name(s)
-        row.description = meta.get("desc")
+        host = session.get(Host, s.get("hostId")) if s.get("hostId") else None
+        row.name = site_label(s, host.name if host else None, per_console.get(s.get("hostId"), 1))
+        # The name UniFi itself uses for the site (often just "Default").
+        row.description = site_display_name(s)
         row.timezone = meta.get("timezone")
         row.last_seen_at = utcnow()
         row.raw = s

@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.dashboards.query import QuerySpec, WidgetQuery, compile_expression, run_widget
 from app.dashboards.templates import TEMPLATES
-from app.main import app
+from app.main import app  # noqa: F401
 from app.models import AlarmEvent, Connection, Device, Host, IspMetric, Site, SiteSnapshot
 from app.monitoring import priority
+
+from .fixtures import hub_client
 
 NOW = datetime.now(timezone.utc)
 
@@ -84,7 +85,7 @@ def test_every_template_widget_runs(estate):
 
 
 def test_dashboard_api_templates_are_read_only():
-    with TestClient(app) as c:
+    with hub_client() as c:
         listed = c.get("/api/dashboards").json()
         assert {d["template_key"] for d in listed} >= set(TEMPLATES)
         tmpl = c.get(f"/api/dashboards/{listed[0]['id']}").json()

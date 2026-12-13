@@ -1,6 +1,12 @@
+from uuid import uuid4
+
 import app.unifi.sync as sync_mod
+import pytest
+from sqlalchemy.orm import Session
 
 from app.main import app
+from app.db import SessionLocal
+from app.models import InvestigationCase
 from app.unifi.client import UnifiClient
 
 from .fixtures import SITE_KEY, transport, hub_client
@@ -110,9 +116,89 @@ def test_add_evidence_appends_on_the_server():
         r = c.post(f"/api/cases/{case['id']}/evidence",
                    json={"source": "alarm", "title": "Alarm: AP offline", "group": "Riverside", "data": {"alarm": {"id": 1}}})
         assert r.status_code == 201 and r.json()["revision"] == 2
-        block = c.get(f"/api/cases/{case['id']}").json()["blocks"][0]
-        assert block["source"] == "alarm" and block["added_by"] == "Administrator" and block["added_at"]
+        first_block = c.get(f"/api/cases/{case['id']}").json()["blocks"][0]
+        assert first_block["source"] == "alarm" and first_block["added_by"] == "Administrator" and first_block["added_at"]
+        assert first_block["id"]
+        second = c.post(f"/api/cases/{case['id']}/evidence",
+                        json={"source": "site", "title": "Site snapshot", "data": {"site": {"id": "a"}}})
+        assert second.status_code == 201 and second.json()["revision"] == 3
+        blocks = c.get(f"/api/cases/{case['id']}").json()["blocks"]
+        assert len(blocks) == 2 and blocks[0]["id"] == first_block["id"] and blocks[1]["id"] != first_block["id"]
         # An editor holding the old revision now gets a conflict instead of silently dropping the evidence.
         assert c.put(f"/api/cases/{case['id']}", json={"title": "x", "revision": 1}).status_code == 409
         bad = c.post(f"/api/cases/{case['id']}/evidence", json={"source": "nope", "data": {}})
         assert bad.status_code == 422
+
+
+def test_legacy_case_block_ids_are_persisted_and_stable():
+    with hub_client() as c:
+        case = c.post("/api/cases", json={
+            "title": "Legacy case",
+            "blocks": [{"kind": "text", "title": "Notes", "content": "Existing"}],
+        }).json()
+        with SessionLocal() as session:
+            row = session.get(InvestigationCase, case["id"])
+            row.blocks = [{key: value for key, value in row.blocks[0].items() if key != "id"}]
+            session.commit()
+
+        loaded = c.get(f"/api/cases/{case['id']}").json()
+        block_id = loaded["blocks"][0]["id"]
+        assert loaded["revision"] == case["revision"] + 1
+        assert c.get(f"/api/cases/{case['id']}").json()["blocks"][0]["id"] == block_id
+        appended = c.post(f"/api/cases/{case['id']}/evidence", json={
+            "source": "site", "title": "Snapshot", "data": {"site": {"id": "a"}},
+        })
+        assert appended.status_code == 201 and appended.json()["revision"] == loaded["revision"] + 1
+        blocks = c.get(f"/api/cases/{case['id']}").json()["blocks"]
+        assert blocks[0]["id"] == block_id and blocks[1]["id"] != block_id
+
+
+@pytest.mark.parametrize("race_kind", ["evidence", "editor"])
+def test_add_evidence_retries_after_concurrent_case_update(monkeypatch, race_kind):
+    with hub_client() as c:
+        case = c.post("/api/cases", json={
+            "title": "Outage",
+            "summary": "Initial summary",
+            "blocks": [{"kind": "text", "title": "Notes", "content": "Initial notes"}],
+        }).json()
+        original_execute = Session.execute
+        interleaved = False
+
+        def execute_with_interleaving(session, statement, *args, **kwargs):
+            nonlocal interleaved
+            target_table = getattr(statement, "table", None)
+            if not interleaved and getattr(target_table, "name", None) == InvestigationCase.__tablename__:
+                interleaved = True
+                # Let a competing transaction commit after the append read but before its CAS update.
+                session.rollback()
+                with SessionLocal() as concurrent:
+                    row = concurrent.get(InvestigationCase, case["id"])
+                    if race_kind == "evidence":
+                        row.blocks = [*row.blocks, {
+                            "id": str(uuid4()), "kind": "evidence", "source": "site",
+                            "title": "Concurrent evidence", "group": "", "content": "{}",
+                            "note": "", "added_by": "Administrator", "added_at": "2026-12-13T00:00:00",
+                        }]
+                    else:
+                        row.title = "Edited concurrently"
+                        row.summary = "Concurrent summary"
+                    row.revision += 1
+                    concurrent.commit()
+            return original_execute(session, statement, *args, **kwargs)
+
+        monkeypatch.setattr(Session, "execute", execute_with_interleaving)
+        response = c.post(f"/api/cases/{case['id']}/evidence", json={
+            "source": "alarm", "title": "Appended evidence", "data": {"alarm": {"id": 1}},
+        })
+        assert interleaved and response.status_code == 201
+        assert response.json()["revision"] == case["revision"] + 2
+        saved = c.get(f"/api/cases/{case['id']}").json()
+        assert saved["revision"] == response.json()["revision"]
+        if race_kind == "evidence":
+            assert [block["title"] for block in saved["blocks"]] == [
+                "Notes", "Concurrent evidence", "Appended evidence",
+            ]
+        else:
+            assert saved["title"] == "Edited concurrently"
+            assert saved["summary"] == "Concurrent summary"
+            assert [block["title"] for block in saved["blocks"]] == ["Notes", "Appended evidence"]

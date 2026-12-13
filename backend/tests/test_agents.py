@@ -18,7 +18,7 @@ from app.unifi.client import UnifiClient
 from app.unifi.sync import sync_connection
 from app.webhooks import map_payload
 
-from .fixtures import SITE_KEY, transport
+from .fixtures import SITE_KEY, hub_client, transport
 
 
 def seed_data(session):
@@ -206,3 +206,43 @@ def test_unconfigured_provider_fails_cleanly(session, monkeypatch):
     start, end = window()
     run = run_agent(session, agent, window_start=start, window_end=end, provider_name="nope")
     assert run.status == "failed" and "unknown provider" in run.error
+
+
+def test_new_agent_uses_saved_default_provider():
+    with hub_client() as c:
+        assert c.put("/api/admin/settings", json={"values": {"default_llm_provider": "ollama"}}).status_code == 200
+        agent = c.post("/api/agents", json={"name": "Default", "system_prompt": "Help"}).json()
+        explicit = c.post("/api/agents", json={"name": "Explicit", "system_prompt": "Help", "provider": "openai"}).json()
+        assert agent["provider"] == "ollama"
+        assert explicit["provider"] == "openai"
+        c.put("/api/admin/settings", json={"values": {"default_llm_provider": "anthropic"}})
+        assert next(a for a in c.get("/api/agents").json() if a["id"] == agent["id"])["provider"] == "ollama"
+
+
+def test_failed_settings_update_does_not_change_runtime(session, monkeypatch):
+    from fastapi import HTTPException
+
+    from app import runtime
+    from app.config import get_settings
+
+    def fail_encrypt(_):
+        raise RuntimeError("encryption unavailable")
+
+    changes = []
+    monkeypatch.setattr(runtime, "encrypt", fail_encrypt)
+    monkeypatch.setattr(runtime, "listeners", [changes.append])
+    with pytest.raises(HTTPException):
+        runtime.update(session, {"poll_interval_seconds": 120, "anthropic_api_key": "test-key"}, [], "admin")
+    session.rollback()
+    assert get_settings().poll_interval_seconds == 300
+    assert not changes
+
+    def fail_commit():
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        runtime.update(session, {"poll_interval_seconds": 120}, [], "admin")
+    session.rollback()
+    assert get_settings().poll_interval_seconds == 300
+    assert not changes

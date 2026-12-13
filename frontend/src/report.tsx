@@ -6,7 +6,7 @@
  * here, shared by the case editor and the report, so the report reads as a document rather than
  * a data dump: the facts that matter up front, supporting detail beneath, raw identifiers left out.
  */
-import type { ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 import { AlertTriangle, Bot, FileText, Image as ImageIcon, MapPin, MessagesSquare, StickyNote } from "lucide-react";
 import { num, severityLevel, when } from "./format";
 import { Markdown } from "./markdown";
@@ -191,13 +191,23 @@ export function EvidenceView({ block }: { block: CaseBlock }) {
   if (block.kind === "text") return block.content.trim() ? <p className="r-text">{block.content}</p> : <p className="r-muted">Empty note</p>;
   if (block.kind === "image") return safeImage(block.content) ? <img className="r-image" alt={block.title} src={block.content} /> : <p className="r-muted">Invalid image data</p>;
   const d = parse<any>(block.content);
-  try {
-    if (d && block.source === "alarm" && d.alarm) return <AlarmView d={d} />;
-    if (d && block.source === "site" && d.site) return <SiteView d={d} />;
-    if (d && block.source === "ai_summary" && typeof d.summary === "string") return <AiSummaryView d={d} />;
-    if (d && block.source === "ai_conversation" && Array.isArray(d.messages)) return <AiConversationView d={d} />;
-  } catch { /* fall through to the generic layout if the stored data was hand-edited */ }
+  if (d && block.source === "alarm" && d.alarm) return <EvidenceBoundary key={block.content} fallback={<GenericView content={block.content} />}><AlarmView d={d} /></EvidenceBoundary>;
+  if (d && block.source === "site" && d.site) return <EvidenceBoundary key={block.content} fallback={<GenericView content={block.content} />}><SiteView d={d} /></EvidenceBoundary>;
+  if (d && block.source === "ai_summary" && typeof d.summary === "string") return <EvidenceBoundary key={block.content} fallback={<GenericView content={block.content} />}><AiSummaryView d={d} /></EvidenceBoundary>;
+  if (d && block.source === "ai_conversation" && Array.isArray(d.messages)) return <EvidenceBoundary key={block.content} fallback={<GenericView content={block.content} />}><AiConversationView d={d} /></EvidenceBoundary>;
   return <GenericView content={block.content} />;
+}
+
+class EvidenceBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
 }
 
 // -- the report ------------------------------------------------------------------------------

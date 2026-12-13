@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect, text
+from sqlalchemy import String, inspect, text
 
 from app import db
 from app.config import Settings, get_settings
@@ -58,6 +58,68 @@ def test_migrations_match_models():
     with db.engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), db.Base.metadata)
     assert diff == [], "models changed without a migration: run `alembic revision --autogenerate`"
+
+
+def test_existing_author_fields_are_widened_by_migration():
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    with db.engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)) as operations:
+            for table, column in (("alarm_comments", "author"), ("investigation_cases", "created_by")):
+                with operations.batch_alter_table(table) as batch:
+                    batch.alter_column(
+                        column,
+                        existing_type=db.Base.metadata.tables[table].c[column].type,
+                        type_=String(100),
+                        existing_nullable=True,
+                    )
+        conn.execute(text("UPDATE alembic_version SET version_num = '0004'"))
+
+    db.run_migrations()
+    with db.engine.connect() as conn:
+        for table, column in (("alarm_comments", "author"), ("investigation_cases", "created_by")):
+            actual = next(c for c in inspect(conn).get_columns(table) if c["name"] == column)
+            assert actual["type"].length == 200
+
+
+def test_grafana_init_grants_exclude_authentication_tables():
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "db" / "init" / "01-grafana-readonly.sh"
+    contents = script.read_text()
+    excluded = ("roles", "users", "user_sessions", "app_settings")
+    assert all(f"'{table}'" in contents for table in excluded)
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" not in contents
+
+
+def test_migration_revokes_grafana_auth_table_grants():
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    migration_path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / (
+        "0005_grafana_auth_privileges_and_author_lengths.py"
+    )
+    spec = importlib.util.spec_from_file_location("migration_0005", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    class Bind:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def __init__(self):
+            self.statements = []
+
+        def execute(self, statement):
+            self.statements.append(str(statement))
+            return SimpleNamespace(scalar=lambda: True)
+
+    bind = Bind()
+    migration._revoke_grafana_auth_table_grants(bind, set(migration.AUTH_TABLES))
+    revoke = next(statement for statement in bind.statements if statement.startswith("REVOKE"))
+    assert all(f'public."{table}"' in revoke for table in migration.AUTH_TABLES)
+    assert "FROM grafana_ro" in revoke
 
 
 def _head() -> str:

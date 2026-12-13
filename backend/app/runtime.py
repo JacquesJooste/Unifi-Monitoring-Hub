@@ -57,7 +57,7 @@ SPECS = [
          "The secret part of the alarm webhook URL. Changing it breaks the webhooks already set up in UniFi until you update them.",
          min_length=16),
     Spec("default_llm_provider", "ai", "Default AI provider", "choice",
-         "Used by agents that don't name a provider and by new agents.", choices=("anthropic", "openai", "ollama")),
+         "Used for new agents that don't name a provider; existing agents keep their provider.", choices=("anthropic", "openai", "ollama")),
     Spec("anthropic_api_key", "ai", "Anthropic API key", "secret", "For Claude models.", optional=True),
     Spec("anthropic_model", "ai", "Claude model", "text"),
     Spec("openai_api_key", "ai", "OpenAI API key", "secret", optional=True),
@@ -172,7 +172,9 @@ def update(session: Session, values: dict[str, object], reset: list[str], userna
     for key in reset:
         if BY_KEY[key].readonly:
             raise HTTPException(422, f"{BY_KEY[key].label} is set by the deployment")
-    changed: set[str] = set()
+    pending = dict(clean)
+    pending.update({key: base[key] for key in reset})
+    changed = {key for key, value in pending.items() if getattr(s, key) != value}
     for key, value in clean.items():
         spec = BY_KEY[key]
         if spec.kind == "secret" and value:
@@ -185,17 +187,13 @@ def update(session: Session, values: dict[str, object], reset: list[str], userna
         row = session.get(AppSetting, key) or AppSetting(key=key)
         row.value, row.updated_at, row.updated_by = stored, utcnow(), username
         session.add(row)
-        if getattr(s, key) != value:
-            changed.add(key)
-        setattr(s, key, value)
     for key in reset:
         row = session.get(AppSetting, key)
         if row:
             session.delete(row)
-        if getattr(s, key) != base[key]:
-            changed.add(key)
-        setattr(s, key, base[key])
     session.commit()
+    for key, value in pending.items():
+        setattr(s, key, value)
     for listener in listeners:
         try:
             listener(changed)

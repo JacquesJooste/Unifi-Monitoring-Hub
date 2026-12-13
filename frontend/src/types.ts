@@ -73,6 +73,8 @@ export interface Alarm {
 }
 
 export interface CaseBlock {
+  /** Stable identity used to distinguish concurrent appends from edits to this block. */
+  id: string;
   kind: "evidence" | "text" | "image";
   /** Origin of evidence: decides how it is laid out in the report. Empty for notes and images. */
   source?: "" | "alarm" | "site" | "ai_summary" | "ai_conversation";

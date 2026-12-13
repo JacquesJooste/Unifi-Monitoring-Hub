@@ -14,7 +14,7 @@ import type { Alarm, Run } from "../types";
 interface Agent { id: number; name: string; description: string | null }
 interface ChatContext {
   agent_id: number; site_id: string | null; start: string; end: string; provider: string | null; model: string | null;
-  findings: string | null; runId?: number; alarm?: Alarm | null;
+  findings: string | null; runId?: number; alarm?: Alarm | null; selectionsCaptured?: boolean;
 }
 interface Msg { role: "user" | "assistant"; content: string }
 
@@ -66,7 +66,7 @@ export default function Assistant() {
       if (a.site_id) setSite(a.site_id);
       const t = new Date(a.event_time || a.received_at).getTime();
       const end = new Date(Math.min(Date.now(), t + 12 * 3600000)), start = new Date(t - 12 * 3600000);
-      setCtx({ agent_id: agent, site_id: a.site_id, start: start.toISOString(), end: end.toISOString(), provider: provider || null, model: model || null, findings: null, alarm: a });
+      setCtx({ agent_id: agent, site_id: a.site_id, start: start.toISOString(), end: end.toISOString(), provider: null, model: null, findings: null, alarm: a, selectionsCaptured: false });
       setQuestion("What most likely caused this alarm, is it still a problem, and what should we do about it?");
     }).catch(() => setAlarm(null));
   }, [alarmParam, agent]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,8 +100,9 @@ export default function Assistant() {
     if (!c) {
       const end = new Date(), start = new Date(end.getTime() - hours * 3600000);
       c = { agent_id: agent, site_id: site || null, start: start.toISOString(), end: end.toISOString(), provider: provider || null, model: model || null, findings: null };
-      setCtx(c);
     }
+    if (c.alarm && !c.selectionsCaptured) c = { ...c, provider: provider || null, model: model || null, selectionsCaptured: true };
+    setCtx(c);
     const history = [...msgs, { role: "user" as const, content: q }];
     setMsgs(history); setQuestion(""); setBusy(true); setStatus("Thinking…");
     try {

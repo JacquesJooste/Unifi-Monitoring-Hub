@@ -11,6 +11,7 @@ interface HubState {
   newAlarms: number;
   seenAlarms: () => void;
   refresh: () => Promise<void>;
+  refreshConfig: () => Promise<void>;
   siteName: (id: string | null | undefined) => string;
 }
 
@@ -26,6 +27,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [newAlarms, setNew] = useState(0);
   const pending = useRef<number>(undefined);
 
+  const refreshConfig = useCallback(async () => {
+    setConfig(await get<Config>("/api/config"));
+  }, []);
+
   const refresh = useCallback(async () => {
     const [s, p] = await Promise.all([get<Site[]>("/api/sites"), get<Priority>("/api/monitoring/priority")]);
     setSites(s);
@@ -33,7 +38,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    get<Config>("/api/config").then(setConfig).catch(() => {});
+    refreshConfig().catch(() => {});
     refresh().catch(() => {});
     const t = window.setInterval(() => refresh().catch(() => {}), 30000);
     let es: EventSource | null = null;
@@ -52,7 +57,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       };
     }).catch(() => setLive("reconnecting"));
     return () => { window.clearInterval(t); es?.close(); };
-  }, [refresh]);
+  }, [refresh, refreshConfig]);
 
   const siteName = useCallback(
     (id: string | null | undefined) => (id ? sites.find((s) => s.id === id)?.name || id : "–"),
@@ -60,7 +65,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ config, sites, priority, alarms, live, newAlarms, seenAlarms: () => setNew(0), refresh, siteName }}>
+    <Ctx.Provider value={{ config, sites, priority, alarms, live, newAlarms, seenAlarms: () => setNew(0), refresh, refreshConfig, siteName }}>
       {children}
     </Ctx.Provider>
   );

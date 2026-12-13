@@ -12,8 +12,6 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: un
     body: json !== undefined ? JSON.stringify(json) : init.body,
   });
   if (!r.ok) {
-    // A signed-out or expired session: the app swaps to the sign-in screen.
-    if (r.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("hub:signed-out"));
     const body = await r.json().catch(() => ({}));
     const detail = Array.isArray(body.detail)
       ? body.detail.map((d: any) => d.msg).join("; ")

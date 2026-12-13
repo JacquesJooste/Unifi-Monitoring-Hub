@@ -16,7 +16,7 @@ def test_discover_pages_and_groups_sites():
     d = client().discover()
     assert [h["id"] for h in d["hosts"]] == [HOST_ID, "HOSTB:456"]
     assert d["hosts"][0]["name"] == "Client A UDM"
-    assert d["hosts"][0]["sites"] == [{"siteId": SITE_ID, "name": "Client A UDM", "unifiName": "Head office"}]
+    assert d["hosts"][0]["sites"] == [{"siteId": SITE_ID, "name": "Head office"}]
     assert d["hosts"][1]["name"] == "branch-cloudkey"
 
 
@@ -51,26 +51,3 @@ def test_sync_only_polls_monitored_sites(session):
     again = sync_connection(session, conn, client())
     assert again["isp_metrics"] == 0  # no duplicate samples
     assert len(session.scalars(select(IspMetric)).all()) == 2
-
-
-def test_sites_are_named_after_their_console():
-    from app.unifi.client import site_label
-
-    default = {"siteId": "a", "meta": {"name": "default", "desc": "Default"}}
-    other = {"siteId": "b", "meta": {"name": "x1y2", "desc": "Guest block"}}
-    assert site_label(default, "Riverside UDM", 1) == "Riverside UDM"
-    assert site_label(other, "Riverside UDM", 1) == "Riverside UDM"
-    # Several sites on one console: the built-in site keeps the console name, others add theirs.
-    assert site_label(default, "Riverside UDM", 2) == "Riverside UDM"
-    assert site_label(other, "Riverside UDM", 2) == "Riverside UDM · Guest block"
-    assert site_label(default, None, 1) == "Default"
-
-
-def test_synced_site_takes_console_name(session):
-    conn = Connection(name="t", api_key_encrypted=encrypt("test-key"))
-    session.add(conn)
-    session.commit()
-    sync_connection(session, conn, client())
-    site = session.get(Site, SITE_KEY)
-    assert (site.name, site.description) == ("Client A UDM", "Head office")
-    assert session.get(Site, "site-b@HOSTB:456").name == "branch-cloudkey"

@@ -74,24 +74,17 @@ export interface Alarm {
 
 export interface CaseBlock {
   kind: "evidence" | "text" | "image";
-  /** Origin of evidence: decides how it is laid out in the report. Empty for notes and images. */
-  source?: "" | "alarm" | "site" | "ai_summary" | "ai_conversation";
   title: string;
   group: string;
   content: string;
-  note?: string;
-  added_by?: string;
-  added_at?: string;
 }
 
 export interface Case {
   id: number;
   title: string;
   labels: string;
-  summary: string;
   blocks: CaseBlock[];
   revision: number;
-  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -165,14 +158,4 @@ export interface Catalogue {
   sources: Record<string, { label: string; metrics: Record<string, string>; dimensions: Record<string, string>; has_history: boolean; default_agg: string }>;
   buckets: string[];
   aggregations: string[];
-}
-
-export type Permission = "configure" | "grafana" | "admin";
-
-export interface User {
-  id: number;
-  username: string;
-  display_name: string;
-  role: string;
-  permissions: Permission[];
 }

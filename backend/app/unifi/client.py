@@ -115,7 +115,6 @@ class UnifiClient:
         by_host: dict[str, list[dict]] = {}
         for s in sites:
             by_host.setdefault(s.get("hostId"), []).append(s)
-        names = {h.get("id"): host_display_name(h) for h in hosts}
         return {
             "hosts": [
                 {
@@ -124,8 +123,7 @@ class UnifiClient:
                     "type": h.get("type"),
                     "ipAddress": h.get("ipAddress"),
                     "sites": [
-                        {"siteId": s.get("siteId"), "name": site_label(s, names.get(h.get("id")), len(by_host.get(h.get("id"), []))),
-                         "unifiName": site_display_name(s)}
+                        {"siteId": s.get("siteId"), "name": site_display_name(s)}
                         for s in by_host.get(h.get("id"), [])
                     ],
                 }
@@ -143,22 +141,3 @@ def site_display_name(site: dict) -> str | None:
     meta = site.get("meta") or {}
     # "default" is the internal name of a console's first site; desc is what the UI shows.
     return meta.get("desc") or meta.get("name") or site.get("siteId")
-
-
-def is_default_site(site: dict) -> bool:
-    meta = site.get("meta") or {}
-    return meta.get("name") == "default" or (meta.get("desc") or "").strip().lower() == "default"
-
-
-def site_label(site: dict, console_name: str | None, sites_on_console: int) -> str | None:
-    """The name the hub shows for a site.
-
-    Every console has at least one site, and on most it is the single built-in site that
-    UniFi calls "Default". So a site is named after its console; only consoles with several
-    sites add the UniFi site name to tell them apart (the built-in site keeps the bare name).
-    """
-    if not console_name:
-        return site_display_name(site)
-    if sites_on_console <= 1 or is_default_site(site):
-        return console_name
-    return f"{console_name} · {site_display_name(site)}"

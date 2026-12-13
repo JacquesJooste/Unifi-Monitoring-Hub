@@ -45,7 +45,7 @@ def test_tools_return_site_data(session):
     start, end = window()
     t = HubTools(session, start, end, SITE_KEY)
     health = t.get_site_health({})
-    assert health["latest"]["total_devices"] == 12 and health["site"]["name"] == "Client A UDM"
+    assert health["latest"]["total_devices"] == 12 and health["site"]["name"] == "Head office"
     stats = t.get_alarm_stats({})
     # Alarms linked to the site through the device MAC; the MAC-less one through nothing.
     assert stats["total"] == 2 and stats["by_alarm"][0] == ("Device offline", 2)

@@ -1,14 +1,13 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { post } from "./api";
+import { get, put } from "./api";
 import { useToast } from "./components/ui";
-import type { EvidenceSource } from "./report";
+import type { Case } from "./types";
 
 /** The case that "Add to case" buttons across the hub add evidence to. */
 interface CaseState {
   activeId: number | null;
   setActiveId: (id: number | null) => void;
-  /** Adds a snapshot of what the user is looking at. ``group`` is the report section, usually the site. */
-  addEvidence: (source: EvidenceSource, title: string, group: string, data: object) => Promise<void>;
+  addEvidence: (title: string, group: string, data: unknown) => Promise<void>;
   version: number;
 }
 
@@ -25,13 +24,14 @@ export function CaseProvider({ children }: { children: ReactNode }) {
     if (id) localStorage.setItem(KEY, String(id)); else localStorage.removeItem(KEY);
   }, []);
 
-  const addEvidence = useCallback(async (source: EvidenceSource, title: string, group: string, data: object) => {
+  const addEvidence = useCallback(async (title: string, group: string, data: unknown) => {
     if (!activeId) { toast("Open a case under Cases first; evidence is added to the open case."); return; }
     try {
-      // Appended on the server, so it never collides with edits to the case in progress.
-      const r = await post<{ title: string; blocks: number }>(`/api/cases/${activeId}/evidence`, { source, title, group: group || "", data });
+      const c = await get<Case>(`/api/cases/${activeId}`);
+      c.blocks.push({ kind: "evidence", title, group: group || "", content: JSON.stringify(data, null, 2) });
+      await put(`/api/cases/${activeId}`, c);
       setVersion((v) => v + 1);
-      toast(`Added to “${r.title}” (${r.blocks} item${r.blocks === 1 ? "" : "s"})`);
+      toast(`Added to “${c.title}”`);
     } catch (e) {
       toast(`Could not add to the case: ${(e as Error).message}`);
     }

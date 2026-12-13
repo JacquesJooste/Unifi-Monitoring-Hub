@@ -18,8 +18,7 @@ by the proof-of-concept build is detected and brought under migrations automatic
 The production release needs three values the proof of concept didn't. Add them to `.env`
 before `docker compose up -d --build` (or compare with `.env.example`):
 
-- `HUB_PASSWORD`: the first administrator's password (user `HUB_USERNAME`). Other users are
-  added in the hub under Administration → Users.
+- `HUB_PASSWORD`: sign-in for the hub. The browser asks for it once.
 - `GRAFANA_ADMIN_PASSWORD`: now required. Grafana only applies it when its volume is first
   created; an existing Grafana keeps its current admin password.
 - `WEBHOOK_TOKEN`: if it is still `change-me`, change it and update the webhook URL in UniFi.
@@ -67,9 +66,7 @@ every six hours. Alarms, comments, cases and AI runs are never removed automatic
 UniFi consoles must reach the webhook URL. On a local network that is
 `http://<hub-ip>:8000/api/webhooks/unifi/<WEBHOOK_TOKEN>`. To reach the hub from outside, put
 it behind a reverse proxy with HTTPS (Caddy, Traefik, nginx, or a Cloudflare Tunnel) rather
-than forwarding port 8000 directly. Sign-in cookies are marked secure when the hub sees the
-request as HTTPS: add `FORWARDED_ALLOW_IPS=<proxy address>` to `.env` so it trusts the proxy's
-`X-Forwarded-Proto` header.
+than forwarding port 8000 directly, and keep `HUB_PASSWORD` set.
 
 ## Troubleshooting
 
@@ -81,10 +78,7 @@ request as HTTPS: add `FORWARDED_ALLOW_IPS=<proxy address>` to `.env` so it trus
   Restore it, or reset the volume as above.
 - **`required variable ... is missing a value`**: a required value is not set in `.env`. Compare
   it with `.env.example`.
-- **Forgotten password**: another administrator can set a new one under Administration → Users.
-  If the only administrator is locked out, reset their password from the server:
-  `docker compose exec hub python -c "from app.db import SessionLocal; from app.models import User; from app.auth import hash_password; s=SessionLocal(); u=s.query(User).filter_by(username='admin').one(); u.password_hash=hash_password('NEW-PASSWORD'); s.commit()"`
-- **Too many failed sign-ins**: after 10 failures from one address in ten minutes, sign-in is
-  paused for that address for ten minutes.
+- **The browser keeps asking for a password**: the username or password doesn't match
+  `HUB_USERNAME` / `HUB_PASSWORD`. After changing them, run `docker compose up -d` to apply.
 - **Saved UniFi accounts fail with a decryption error**: `HUB_SECRET_KEY` changed. Restore the
   old value, or delete and re-add the accounts under Setup.

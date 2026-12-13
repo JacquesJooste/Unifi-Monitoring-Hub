@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { Bot } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { get, post } from "../api";
 import { useCases } from "../cases";
 import { Badge, Empty, PageHead, Segmented, Sheet, Spinner } from "../components/ui";
 import { ago, severityLevel, when } from "../format";
 import { useHub } from "../state";
-import type { AlarmEvidence } from "../report";
 import type { Alarm } from "../types";
 
 export default function Alarms() {
@@ -81,9 +79,8 @@ export default function Alarms() {
 function AlarmSheet({ id, onClose }: { id: number | null; onClose: () => void }) {
   const { siteName } = useHub();
   const { addEvidence } = useCases();
-  const navigate = useNavigate();
   const [alarm, setAlarm] = useState<Alarm | null>(null);
-  const [comments, setComments] = useState<{ id: number; text: string; author: string | null; created_at: string }[]>([]);
+  const [comments, setComments] = useState<{ id: number; text: string; created_at: string }[]>([]);
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -99,11 +96,8 @@ function AlarmSheet({ id, onClose }: { id: number | null; onClose: () => void })
   };
   return (
     <Sheet open={!!id} title={alarm?.alarm_name || alarm?.event_key || "Alarm"} onClose={onClose} footer={alarm && (
-      <>
-        <button className="btn secondary" onClick={() => addEvidence("alarm", alarm.alarm_name || alarm.event_key || `Alarm ${alarm.id}`,
-          alarm.site_id ? siteName(alarm.site_id) : "Alarms", alarmEvidence(alarm, siteName(alarm.site_id), comments))}>Add to case</button>
-        <button className="btn" onClick={() => navigate(`/assistant?alarm=${alarm.id}`)}><Bot aria-hidden />Ask AI about this alarm</button>
-      </>
+      <button className="btn secondary" onClick={() => addEvidence(`Alarm: ${alarm.alarm_name || alarm.event_key}`, siteName(alarm.site_id),
+        { ...alarm, comments: comments.map((c) => c.text) })}>Add to case</button>
     )}>
       {err && <div className="notice error">{err}</div>}
       {!alarm ? <Spinner /> : (
@@ -121,7 +115,7 @@ function AlarmSheet({ id, onClose }: { id: number | null; onClose: () => void })
           <div>
             <h3 className="section-title" style={{ marginTop: 0 }}>Comments</h3>
             {comments.length === 0 && <p className="muted small" style={{ marginTop: 0 }}>No comments yet. Comments stay in the hub; they are not sent to UniFi.</p>}
-            {comments.map((c) => <div key={c.id} className="bubble" style={{ marginBottom: 8 }}><div className="xs muted">{c.author ? `${c.author} · ` : ""}{when(c.created_at)}</div>{c.text}</div>)}
+            {comments.map((c) => <div key={c.id} className="bubble" style={{ marginBottom: 8 }}><div className="xs muted">{when(c.created_at)}</div>{c.text}</div>)}
             <div className="row"><textarea rows={2} className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" aria-label="Comment" />
               <button className="btn" onClick={addComment} disabled={!text.trim()}>Add</button></div>
           </div>
@@ -130,15 +124,4 @@ function AlarmSheet({ id, onClose }: { id: number | null; onClose: () => void })
       )}
     </Sheet>
   );
-}
-
-function alarmEvidence(a: Alarm, site: string, comments: { text: string; author: string | null; created_at: string }[]): AlarmEvidence {
-  return {
-    alarm: {
-      id: a.id, name: a.alarm_name, severity: a.severity, message: a.message, event_key: a.event_key, device_name: a.device_name,
-      device_mac: a.device_mac, site_name: a.site_id ? site : null, event_time: a.event_time, received_at: a.received_at,
-      source: a.source, link: a.link,
-    },
-    comments: comments.map(({ text, author, created_at }) => ({ text, author, created_at })),
-  };
 }

@@ -1,11 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { Activity, Bell, Bot, FolderKanban, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
-import { AuthGate, useAuth } from "./auth";
+import { Activity, Bell, Bot, FolderKanban, LayoutDashboard, Menu, Moon, Settings, Sun } from "lucide-react";
 import { CaseProvider } from "./cases";
 import { Spinner, ToastProvider } from "./components/ui";
-import { PasswordSheet } from "./components/PasswordSheet";
-import type { Permission } from "./types";
 import { HubProvider, useHub } from "./state";
 import Monitor from "./pages/Monitor";
 import Alarms from "./pages/Alarms";
@@ -14,16 +11,14 @@ const Dashboards = lazy(() => import("./pages/Dashboards"));
 const Assistant = lazy(() => import("./pages/Assistant"));
 const Cases = lazy(() => import("./pages/Cases"));
 const Setup = lazy(() => import("./pages/Setup"));
-const Admin = lazy(() => import("./pages/Admin"));
 
-const NAV: { to: string; label: string; short?: string; icon: typeof Activity; end?: boolean; needs?: Permission }[] = [
+const NAV = [
   { to: "/", label: "Monitor", icon: Activity, end: true },
   { to: "/alarms", label: "Alarms", icon: Bell },
   { to: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
   { to: "/assistant", label: "AI assistant", short: "Assistant", icon: Bot },
   { to: "/cases", label: "Cases", icon: FolderKanban },
-  { to: "/setup", label: "Setup", icon: Settings, needs: "configure" },
-  { to: "/admin", label: "Administration", icon: ShieldCheck, needs: "admin" },
+  { to: "/setup", label: "Setup", icon: Settings },
 ];
 
 function useTheme() {
@@ -39,11 +34,8 @@ function useTheme() {
 
 function Shell() {
   const { priority, config, newAlarms } = useHub();
-  const { user, can, signOut } = useAuth();
   const { dark, toggle } = useTheme();
   const [more, setMore] = useState(false);
-  const [pw, setPw] = useState(false);
-  const nav = NAV.filter((n) => !n.needs || can(n.needs));
   const loc = useLocation();
   useEffect(() => setMore(false), [loc.pathname]);
   const critical = priority?.counts.critical || 0;
@@ -58,14 +50,9 @@ function Shell() {
           <img className="badge-logo" src="/logo-badge.svg" alt="" />
           <div className="wordmark">Elevate Living<span className="descriptor">Network monitoring</span></div>
         </div>
-        {nav.map(({ to, label, icon: Icon, end }) => (
+        {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className="navlink"><Icon aria-hidden />{label}{badge(to)}</NavLink>
         ))}
-        <div className="nav-user">
-          <div className="who"><b>{user.display_name}</b><span>{user.role}</span></div>
-          <button className="btn ghost sm icon" onClick={() => setPw(true)} aria-label="Change your password" title="Change your password"><KeyRound /></button>
-          <button className="btn ghost sm icon" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut /></button>
-        </div>
         <div className="nav-foot">
           <span>{config ? `v${config.version}` : ""}</span>
           <button className="btn ghost sm icon" onClick={toggle} aria-label={dark ? "Use light theme" : "Use dark theme"}>
@@ -88,43 +75,34 @@ function Shell() {
             <Route path="/dashboards/:id" element={<Dashboards />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/cases" element={<Cases />} />
-            {can("configure") && <Route path="/setup" element={<Setup />} />}
-            {can("admin") && <Route path="/admin" element={<Admin />} />}
+            <Route path="/setup" element={<Setup />} />
             <Route path="*" element={<Monitor />} />
           </Routes>
         </Suspense>
       </main>
 
       <nav className="tabbar no-print" aria-label="Main">
-        {nav.slice(0, 4).map(({ to, label, short, icon: Icon, end }) => (
+        {NAV.slice(0, 4).map(({ to, label, short, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end}>
             <Icon aria-hidden />{short || label}
             {((to === "/" && critical) || (to === "/alarms" && newAlarms)) ? <span className="dot" /> : null}
           </NavLink>
         ))}
         <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more}
-          className={["/cases", "/setup", "/admin"].includes(loc.pathname) ? "active" : ""}>
+          className={["/cases", "/setup"].includes(loc.pathname) ? "active" : ""}>
           <Menu aria-hidden />More
         </button>
       </nav>
       {more && (
         <div className="more-sheet no-print">
-          {nav.slice(4).map(({ to, label, icon: Icon }) => (
+          {NAV.slice(4).map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} className="navlink"><Icon aria-hidden />{label}</NavLink>
           ))}
-          <div className="muted xs" style={{ padding: "8px 12px 0" }}>Signed in as {user.display_name} · {user.role}</div>
-          <button className="navlink btn ghost" style={{ width: "100%", justifyContent: "flex-start" }} onClick={() => setPw(true)}>
-            <KeyRound aria-hidden />Change password
-          </button>
-          <button className="navlink btn ghost" style={{ width: "100%", justifyContent: "flex-start" }} onClick={signOut}>
-            <LogOut aria-hidden />Sign out
-          </button>
           <button className="navlink btn ghost" style={{ width: "100%", justifyContent: "flex-start" }} onClick={toggle}>
             {dark ? <Sun aria-hidden /> : <Moon aria-hidden />}{dark ? "Light theme" : "Dark theme"}
           </button>
         </div>
       )}
-      <PasswordSheet open={pw} onClose={() => setPw(false)} />
     </div>
   );
 }
@@ -132,13 +110,11 @@ function Shell() {
 export default function App() {
   return (
     <ToastProvider>
-      <AuthGate>
-        <HubProvider>
-          <CaseProvider>
-            <Shell />
-          </CaseProvider>
-        </HubProvider>
-      </AuthGate>
+      <HubProvider>
+        <CaseProvider>
+          <Shell />
+        </CaseProvider>
+      </HubProvider>
     </ToastProvider>
   );
 }

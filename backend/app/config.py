@@ -20,21 +20,18 @@ class Settings(BaseSettings):
     hub_secret_key: str = ""
     # Shared token in the webhook URL: /api/webhooks/unifi/{token}
     webhook_token: str = "change-me"
-    # The first administrator, created on a fresh install. After that, users are managed in the
-    # web app (Administration → Users) and these values are not read again. With no password, the
-    # web app asks whoever opens it first to create the administrator.
+    # Sign-in for the hub UI and API (HTTP Basic). Leave HUB_PASSWORD empty to turn it off,
+    # e.g. behind a reverse proxy that already authenticates. Webhooks and /api/health stay open.
     hub_username: str = "admin"
     hub_password: str = ""
-    # Published ports (applied by docker compose). Shown under Administration for reference.
-    hub_port: int = 8000
-    grafana_port: int = 3000
     # Delete site snapshots and ISP samples older than this many days (0 keeps everything).
     # Alarms, cases and AI runs are never pruned automatically.
     retention_days: int = 365
     log_level: str = "INFO"
 
-    # UniFi accounts (API keys) and their sites are added in the web app, never from .env.
     unifi_api_base: str = "https://api.ui.com"
+    # Optional: bootstraps a connection on startup so the hub works with env only.
+    unifi_api_key: str = ""
     poll_interval_seconds: int = 300
     scheduler_enabled: bool = True
 
@@ -58,8 +55,9 @@ class Settings(BaseSettings):
         if not self.hub_secret_key:
             out.append("HUB_SECRET_KEY is empty: UniFi API keys cannot be stored.")
         if self.webhook_token in WEAK_TOKENS or len(self.webhook_token) < 16:
-            out.append("The webhook token is a default or short value: anyone can post fake alarms. "
-                       "Set a long random one under Administration → Settings.")
+            out.append("WEBHOOK_TOKEN is a default or short value: anyone can post fake alarms. Use a long random string.")
+        if not self.hub_password:
+            out.append("HUB_PASSWORD is empty: the hub UI and API are open to anyone on the network.")
         return out
 
 

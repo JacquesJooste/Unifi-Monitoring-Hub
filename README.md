@@ -25,9 +25,7 @@ sh scripts/new-env.sh                                           # Linux, macOS
 docker compose up -d --build
 ```
 
-- Hub: http://localhost:8000. Sign in as `HUB_USERNAME` (default `admin`) with `HUB_PASSWORD` from `.env`;
-  that account is the first administrator. With `HUB_PASSWORD` empty, the hub asks you to create
-  the administrator the first time you open it.
+- Hub: http://localhost:8000. Sign in as `HUB_USERNAME` (default `admin`) with `HUB_PASSWORD` from `.env`.
 - Grafana (optional, for ad-hoc exploration): http://localhost:3000, user `admin`, password `GRAFANA_ADMIN_PASSWORD`.
 - API docs: http://localhost:8000/docs.
 - Optional local LLM: `docker compose --profile ollama up -d`, then `docker compose exec ollama ollama pull qwen3`.
@@ -36,56 +34,34 @@ All containers restart automatically with Docker (`restart: unless-stopped`), so
 after a reboot as long as Docker starts with the machine. The database schema is migrated
 automatically on start; data lives in the `pgdata` Docker volume.
 
-To use the AI assistant, add an Anthropic or OpenAI key (or an Ollama address) under
-**Administration → Settings**. It takes effect straight away.
+Add an LLM key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) to `.env` to use the AI assistant, then
+`docker compose up -d` to apply it.
 
 ### First run
 
-1. **Administration → Users**: add the people who will use the hub and give each a role.
-2. **Setup** → paste a UniFi Site Manager API key (from unifi.ui.com → API). Preview or save; the hub discovers consoles and sites.
-   The hub starts with no accounts or sites; sites are named after their UniFi console.
-3. Tick the sites to monitor. They are polled at the interval set under Administration (or click **Sync now**).
-4. In UniFi, add an alarm with a **Webhook** action pointing at
+1. **Setup** → paste a UniFi Site Manager API key (from unifi.ui.com → API). Preview or save; the hub discovers consoles and sites.
+2. Tick the sites to monitor. They are polled every `POLL_INTERVAL_SECONDS` (or click **Sync now**).
+3. In UniFi, add an alarm with a **Webhook** action pointing at
    `http://<hub-host>:8000/api/webhooks/unifi/<WEBHOOK_TOKEN>?site=<siteId>`.
    Webhooks don't need the hub sign-in; the token in the URL authenticates them.
-5. **Monitor** shows what needs attention across your sites. **Dashboards** has templates to copy and edit.
-6. **AI assistant** → pick the site, window and provider, then **Summarise**, and ask follow-up
+4. **Monitor** shows what needs attention across your sites. **Dashboards** has templates to copy and edit.
+5. **AI assistant** → pick the site, window and provider, then **Summarise**, and ask follow-up
    questions in the conversation below it.
 
 ### Configuration
 
-Deployment values live in `.env`; [.env.example](.env.example) documents each one. The polling
-interval, data retention, webhook token, UniFi API address, AI provider keys and models, and the
-Grafana address start from `.env` and can then be changed by administrators under
-**Administration → Settings**. Saved values override `.env`, take effect without a restart and
-are stored in the database (keys encrypted). Ports stay in `.env` because Docker applies them
-before the hub starts.
+Everything is set in `.env`; [.env.example](.env.example) documents each value. The important ones:
 
 | Variable | Purpose |
 |---|---|
-| `HUB_USERNAME` / `HUB_PASSWORD` | The first administrator, created on the first start. Later users are managed in the hub. |
-| `HUB_SECRET_KEY` | Encrypts stored UniFi API keys and AI keys. Back it up with the database; changing it makes saved keys unreadable. |
+| `HUB_PASSWORD` | Sign-in for the hub UI and API. Empty turns sign-in off (only behind an authenticating proxy). |
+| `HUB_SECRET_KEY` | Encrypts stored UniFi API keys. Back it up with the database; changing it makes saved keys unreadable. |
 | `WEBHOOK_TOKEN` | Secret part of the webhook URL. Use a long random value. |
 | `RETENTION_DAYS` | Days of site health and ISP history to keep (default 365, `0` keeps everything). Alarms, cases and AI runs are kept. |
 | `GRAFANA_ANONYMOUS` | `true` lets anyone who can reach Grafana view its dashboards without a login (default `false`). |
 
-The hub logs a warning at start-up, and shows it under Setup, for any unsafe value (default
-webhook token, missing secret key).
-
-### Users and roles
-
-Everyone signs in with their own username and password. Every user can use Monitor, Alarms,
-Dashboards, the AI assistant and Cases; roles add access to:
-
-| Permission | Gives access to |
-|---|---|
-| Configuration | Setup: UniFi accounts, monitored sites, the alarm webhook, AI agents |
-| Grafana | The Grafana link on Dashboards |
-| Administration | Hub settings, users and roles |
-
-Built-in roles: **Administrator** (everything; can't be changed, so the hub can't be locked out),
-**Operator** (Configuration and Grafana) and **Viewer** (none of the extras). Administrators can
-add their own roles. Scripts can call the API with HTTP Basic using a hub user's credentials.
+The hub logs a warning at start-up, and shows it under Setup, for any unsafe value (empty
+password, default webhook token, missing secret key).
 
 ## Development
 

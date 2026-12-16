@@ -62,11 +62,18 @@ class HubTools:
 
     # -- tools -----------------------------------------------------------
     def list_sites(self, args: dict) -> list[dict]:
-        rows = self.s.scalars(select(Site).order_by(Site.name)).all()
-        return [
-            {"site_id": r.id, "unifi_site_id": r.unifi_site_id, "name": r.name, "host_id": r.host_id, "timezone": r.timezone, "monitored": r.monitored}
-            for r in rows
-        ]
+        from ..hublayer import load_layer, site_view
+
+        layer = load_layer(self.s)
+        out = []
+        for r in sorted(layer.sites.values(), key=lambda r: layer.site_name(r.id) or ""):
+            view = site_view(r, layer)
+            o = view["overlay"] or {}
+            out.append({"site_id": r.id, "unifi_site_id": r.unifi_site_id, "name": view["display_name"], "unifi_name": r.name,
+                        "gateway_model": view["gateway_model"], "host_id": r.host_id, "timezone": r.timezone,
+                        "monitored": r.monitored, "operator_notes": o.get("description"),
+                        "flagged": o.get("flag_note") or bool(o.get("flagged"))})
+        return out
 
     def get_site_health(self, args: dict) -> dict:
         site_id = self._site_id(args)
@@ -81,7 +88,7 @@ class HubTools:
         ).first()
         site = self.s.get(Site, site_id) if site_id else None
         return {
-            "site": {"site_id": site_id, "name": site.name if site else None, "timezone": site.timezone if site else None},
+            "site": {"site_id": site_id, "name": _site_name(self.s, site), "timezone": site.timezone if site else None},
             "window": {"start": start, "end": end, "snapshots": len(snaps)},
             "latest": None
             if not latest
@@ -234,3 +241,13 @@ TOOL_NAMES = ["list_sites", "get_site_health", "get_alarm_stats", "get_alarms", 
 def default_window(hours: int = 24) -> tuple[datetime, datetime]:
     end = datetime.now(timezone.utc)
     return end - timedelta(hours=hours), end
+
+
+def _site_name(session, site) -> str | None:
+    """The site's name as the hub shows it (a rename made in the hub wins)."""
+    if site is None:
+        return None
+    from ..models import Overlay
+
+    o = session.scalars(select(Overlay).where(Overlay.object_type == "site", Overlay.object_key == site.id)).first()
+    return (o.name if o and o.name else None) or site.name

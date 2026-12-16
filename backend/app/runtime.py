@@ -68,6 +68,13 @@ SPECS = [
     Spec("ollama_model", "ai", "Ollama model", "text"),
     Spec("grafana_public_url", "network", "Grafana address", "url",
          "The address browsers use to reach Grafana, linked from Dashboards.", optional=True),
+    Spec("grafana_api_url", "network", "Grafana API address (from the hub)", "url",
+         "How the hub reaches Grafana to list its dashboards: http://grafana:3000 in the standard docker compose setup. "
+         "Empty uses the Grafana address above.", optional=True),
+    Spec("grafana_api_token", "network", "Grafana service account token", "secret",
+         "Lets the hub list Grafana dashboards and create starter dashboards. Create one in Grafana under "
+         "Administration → Service accounts (Editor role). Without it the hub uses Grafana's admin password from .env.",
+         optional=True),
     Spec("hub_port", "network", "Hub port", "int",
          "Set by the deployment (HUB_PORT in .env, applied by docker compose), because it must be known before the hub starts.",
          readonly=True),

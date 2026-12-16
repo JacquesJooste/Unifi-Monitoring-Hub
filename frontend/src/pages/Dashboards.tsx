@@ -2,26 +2,28 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import ReactGridLayout, { type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
-import { Copy, ExternalLink, GripVertical, LayoutDashboard, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, GripVertical, LayoutDashboard, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useAuth } from "../auth";
+import { GrafanaList, GrafanaView } from "../components/Grafana";
 import { del, get, post, put } from "../api";
 import { Badge, Empty, PageHead, Spinner, useToast } from "../components/ui";
 import { newWidget, WidgetEditor } from "../components/WidgetEditor";
 import { WidgetBody } from "../components/WidgetView";
 import { ago } from "../format";
-import { useHub } from "../state";
 import type { Dashboard, Widget } from "../types";
 
 interface Summary { id: number; name: string; description: string; template_key: string | null; updated_at: string; widgets: number }
 
 export default function Dashboards() {
-  const { id } = useParams();
+  const { id, uid } = useParams();
+  if (uid) return <GrafanaView uid={uid} />;
   return id ? <DashboardView id={Number(id)} /> : <DashboardList />;
 }
 
 function DashboardList() {
   const [list, setList] = useState<Summary[] | null>(null);
   const navigate = useNavigate();
-  const { config } = useHub();
+  const { can } = useAuth();
   useEffect(() => { get<Summary[]>("/api/dashboards").then(setList).catch(() => setList([])); }, []);
   const create = async () => {
     const d = await post<Dashboard>("/api/dashboards", { name: "New dashboard", widgets: [] });
@@ -30,7 +32,6 @@ function DashboardList() {
   return (
     <>
       <PageHead title="Dashboards" sub="Templates ship with the hub. Copy one, or start from scratch, to build your own.">
-        {config?.grafana_url && <a className="btn secondary" href={config.grafana_url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden />Grafana</a>}
         <button className="btn" onClick={create}><Plus aria-hidden />New dashboard</button>
       </PageHead>
       {!list ? <Spinner /> : (
@@ -49,6 +50,7 @@ function DashboardList() {
           {list.length === 0 && <div className="card"><Empty title="No dashboards" /></div>}
         </div>
       )}
+      {can("grafana") && <GrafanaList />}
     </>
   );
 }

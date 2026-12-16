@@ -8,7 +8,7 @@ import { ago, when } from "../format";
 import { useHub } from "../state";
 
 interface Conn { id: number; name: string; last_sync_at: string | null; last_error: string | null }
-interface Discovery { hosts: { name: string; type?: string; ipAddress?: string; sites: { name: string; siteId: string; unifiName?: string }[] }[] }
+interface Discovery { hosts: { name: string; type?: string; model?: string | null; ipAddress?: string; sites: { name: string; siteId: string; unifiName?: string }[] }[] }
 
 export default function Setup() {
   const { config, sites, refresh } = useHub();
@@ -24,7 +24,7 @@ export default function Setup() {
   const load = () => get<Conn[]>("/api/connections").then(setConns).catch(() => setConns([]));
   useEffect(() => { load(); }, []);
   const webhook = config ? location.origin + config.webhook_path : "";
-  const shown = useMemo(() => sites.filter((s) => !filter || `${s.name} ${s.host_name} ${s.unifi_site_id}`.toLowerCase().includes(filter.toLowerCase())), [sites, filter]);
+  const shown = useMemo(() => sites.filter((s) => !filter || `${s.display_name} ${s.name} ${s.host_name} ${s.gateway_model} ${s.unifi_site_id}`.toLowerCase().includes(filter.toLowerCase())), [sites, filter]);
 
   const preview = async () => {
     setBusy("preview");
@@ -78,8 +78,8 @@ export default function Setup() {
             {result?.error && <div className="notice error">{result.error}</div>}
             {result?.saved && <div className="notice" style={{ background: "var(--ok-soft)" }}>{result.saved}</div>}
             {result?.preview && (result.preview.hosts.length ? result.preview.hosts.map((h, i) => (
-              <div key={i} className="case-block"><b>{h.name}</b><span className="muted xs">{h.type} {h.ipAddress}</span>
-                <ul style={{ margin: 0, paddingLeft: 18 }}>{h.sites.map((s) => <li key={s.siteId}>{s.name} <span className="muted xs">{s.unifiName && s.unifiName !== s.name ? `UniFi site “${s.unifiName}” · ` : ""}{s.siteId}</span></li>)}</ul></div>
+              <div key={i} className="case-block"><b>{h.name}</b><span className="muted xs">{[h.model, h.ipAddress].filter(Boolean).join(" · ")}</span>
+                {h.sites.length > 1 && <ul style={{ margin: 0, paddingLeft: 18 }}>{h.sites.map((s) => <li key={s.siteId}>{s.name}</li>)}</ul>}</div>
             )) : <p className="muted">No consoles found for this key.</p>)}
           </div>
         </section>
@@ -120,12 +120,12 @@ export default function Setup() {
       <section className="card">
         {sites.length === 0 ? <Empty title="No sites discovered yet" /> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Monitor</th><th>Site</th><th>Console</th><th>Timezone</th><th>Site ID</th></tr></thead>
+            <thead><tr><th>Monitor</th><th>Site</th><th>Gateway</th><th>Timezone</th></tr></thead>
             <tbody>{shown.map((s) => (
               <tr key={s.id}>
-                <td><label className="check"><input type="checkbox" checked={s.monitored} onChange={(e) => toggle(s.id, e.target.checked)} aria-label={`Monitor ${s.name}`} /></label></td>
-                <td><b>{s.name}</b>{s.description && s.description !== s.name && <div className="muted xs">UniFi site “{s.description}”</div>}</td>
-                <td>{s.host_name || s.host_id}</td><td>{s.timezone || "–"}</td><td className="muted xs">{s.unifi_site_id}</td>
+                <td><label className="check"><input type="checkbox" checked={s.monitored} onChange={(e) => toggle(s.id, e.target.checked)} aria-label={`Monitor ${s.display_name}`} /></label></td>
+                <td><b>{s.display_name}</b>{s.display_name !== s.name && s.name && <div className="muted xs">UniFi: {s.name}</div>}</td>
+                <td>{s.gateway_model || <span className="muted">Not reported yet</span>}</td><td>{s.timezone || "–"}</td>
               </tr>
             ))}</tbody>
           </table></div>

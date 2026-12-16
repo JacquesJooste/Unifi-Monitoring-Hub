@@ -23,11 +23,12 @@ from ..llm.tools import TOOL_NAMES
 from ..dashboards.query import WidgetQuery, catalogue, run_widget
 from ..models import (Agent, AgentRun, AlarmComment, AlarmEvent, Connection, Dashboard, Device, Host, InvestigationCase, Site,
                       SiteSnapshot, utcnow)
+from ..hublayer import alarm_view, comment_counts, load_layer, param_names, site_view
 from ..monitoring import priority
 from ..security import encrypt
 from ..unifi.client import UnifiApiError, UnifiClient
 from ..unifi.sync import discover_connection, parse_ts, sync_connection
-from ..webhooks import map_payload
+from ..webhooks import map_payload, resolve_location
 
 router = APIRouter(prefix="/api")
 
@@ -76,14 +77,10 @@ async def receive_unifi_webhook(
     if not isinstance(payload, dict):
         payload = {"items": payload}
 
-    event = map_payload(payload, site_hint=_resolve_site(session, site, host), host_hint=host)
-    # Enrich from the device inventory when the payload only carries a MAC.
-    if event.device_mac:
-        dev = session.scalars(select(Device).where(Device.mac == event.device_mac)).first()
-        if dev:
-            event.device_name = event.device_name or dev.name
-            event.site_id = event.site_id or dev.site_id
-            event.host_id = event.host_id or dev.host_id
+    event = map_payload(payload, site_hint=site, host_hint=host)
+    # Locate it: site hint, device inventory, the console named in the payload, alarm rules.
+    rule = load_layer(session, with_sites=False).rule_for(event.alarm_name, event.event_key)
+    resolve_location(session, event, rule)
     session.add(event)
     try:
         session.commit()
@@ -92,17 +89,6 @@ async def receive_unifi_webhook(
         existing = session.scalars(select(AlarmEvent).where(AlarmEvent.payload_hash == event.payload_hash)).first()
         return {"id": existing.id if existing else None, "duplicate": True}
     return {"id": event.id, "duplicate": False, "alarm": event.alarm_name, "severity": event.severity}
-
-
-def _resolve_site(session: Session, site: str | None, host: str | None) -> str | None:
-    """Accept either the hub site key or a plain UniFi siteId in ?site=."""
-    if not site or session.get(Site, site):
-        return site
-    q = select(Site).where(Site.unifi_site_id == site)
-    if host:
-        q = q.where(Site.host_id == host)
-    matches = session.scalars(q).all()
-    return matches[0].id if len(matches) == 1 else site
 
 
 ALARM_FIELDS = ["id", "received_at", "event_time", "source", "alarm_name", "event_key", "severity",
@@ -128,7 +114,16 @@ def list_alarms(
     if after_id:
         q = q.where(AlarmEvent.id > after_id)
     rows = session.scalars(q.order_by(AlarmEvent.id.desc()).limit(min(limit, 1000))).all()
-    return [_dump(r, ALARM_FIELDS) for r in rows]
+    return present_alarms(session, rows)
+
+
+def present_alarms(session: Session, rows: list[AlarmEvent]) -> list[dict]:
+    """Alarms as the hub shows them: source columns plus the hub layer (rules, overlays, mutes)."""
+    if not rows:
+        return []
+    layer = load_layer(session)
+    _, comments = comment_counts(session)
+    return [{**_dump(r, ALARM_FIELDS), **alarm_view(r, layer), "comment_count": comments.get(r.id, 0)} for r in rows]
 
 
 @router.get("/alarms/{alarm_id}")
@@ -136,7 +131,7 @@ def get_alarm(alarm_id: int, session: Session = Depends(get_session)):
     row = session.get(AlarmEvent, alarm_id)
     if not row:
         raise HTTPException(404)
-    return {**_dump(row, ALARM_FIELDS), "raw": row.raw}
+    return {**present_alarms(session, [row])[0], "raw": row.raw, "params": param_names(row.raw)}
 
 
 class CommentIn(BaseModel):
@@ -171,9 +166,9 @@ async def alarm_stream(request: Request, after_id: int = 0):
         while not await request.is_disconnected():
             with SessionLocal() as s:
                 rows = s.scalars(select(AlarmEvent).where(AlarmEvent.id > last).order_by(AlarmEvent.id).limit(100)).all()
-                for r in rows:
-                    last = r.id
-                    yield f"data: {json.dumps(_dump(r, ALARM_FIELDS), default=str)}\n\n"
+                for item in present_alarms(s, list(rows)):
+                    last = item["id"]
+                    yield f"data: {json.dumps(item, default=str)}\n\n"
             yield ": keep-alive\n\n"
             await asyncio.sleep(2)
 
@@ -429,7 +424,7 @@ def _404():
 @router.get("/hosts")
 def list_hosts(session: Session = Depends(get_session)):
     rows = session.scalars(select(Host).order_by(Host.name)).all()
-    return [_dump(h, ["id", "connection_id", "name", "type", "ip_address", "firmware_version", "is_online", "last_seen_at"]) for h in rows]
+    return [_dump(h, ["id", "connection_id", "name", "type", "model", "ip_address", "firmware_version", "is_online", "last_seen_at"]) for h in rows]
 
 
 SITE_FIELDS = ["id", "unifi_site_id", "host_id", "connection_id", "name", "description", "timezone", "monitored", "last_seen_at"]
@@ -438,16 +433,18 @@ SITE_FIELDS = ["id", "unifi_site_id", "host_id", "connection_id", "name", "descr
 @router.get("/sites")
 def list_sites(session: Session = Depends(get_session)):
     rows = session.scalars(select(Site).order_by(Site.name)).all()
+    layer = load_layer(session)
+    site_comments, _ = comment_counts(session)
     out = []
     for s in rows:
         latest = session.scalars(
             select(SiteSnapshot).where(SiteSnapshot.site_id == s.id).order_by(SiteSnapshot.ts.desc()).limit(1)
         ).first()
-        host = session.get(Host, s.host_id) if s.host_id else None
         out.append(
             {
                 **_dump(s, SITE_FIELDS),
-                "host_name": host.name if host else None,
+                **site_view(s, layer),
+                "comment_count": site_comments.get(s.id, 0),
                 "latest": None
                 if not latest
                 else _dump(latest, ["ts", "total_devices", "offline_devices", "wifi_clients", "wired_clients",

@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     default_llm_provider: str = "anthropic"
 
     grafana_public_url: str = "http://localhost:3000"
+    # How the hub itself reaches Grafana's API to list dashboards (http://grafana:3000 inside
+    # docker compose). Empty uses grafana_public_url. Authenticates with a service account token
+    # if set, else with Grafana's admin account (GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD).
+    grafana_api_url: str = ""
+    grafana_api_token: str = ""
+    grafana_admin_user: str = "admin"
+    grafana_admin_password: str = ""
     # Folder with the built web interface (index.html + assets). Found automatically when empty.
     web_dir: str = ""
 

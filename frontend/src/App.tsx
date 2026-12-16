@@ -86,6 +86,7 @@ function Shell() {
             <Route path="/alarms" element={<Alarms />} />
             <Route path="/dashboards" element={<Dashboards />} />
             <Route path="/dashboards/:id" element={<Dashboards />} />
+            <Route path="/dashboards/grafana/:uid" element={<Dashboards />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/cases" element={<Cases />} />
             {can("configure") && <Route path="/setup" element={<Setup />} />}

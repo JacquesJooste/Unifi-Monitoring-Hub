@@ -272,10 +272,11 @@ def run_widget(session: Session, wq: WidgetQuery) -> dict:
 
 
 def _label_sites(session: Session, result: dict) -> dict:
-    """Show site names instead of hub site keys in series names and category keys."""
-    from ..models import Site
+    """Show site names (as the hub shows them, renames included) instead of hub site keys."""
+    from ..hublayer import load_layer
 
-    names = {sid: name for sid, name in session.execute(select(Site.id, Site.name)).all() if name}
+    layer = load_layer(session)
+    names = {sid: layer.site_name(sid) for sid in layer.sites}
     if not names:
         return result
     for s in result.get("series", []):

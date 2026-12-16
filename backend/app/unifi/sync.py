@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Connection, Device, Host, IspMetric, Site, SiteSnapshot, utcnow
 from ..security import decrypt
-from .client import UnifiClient, host_display_name, site_display_name, site_label
+from .client import UnifiClient, hardware_model, host_display_name, site_display_name, site_label
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +84,10 @@ def upsert_hosts(session: Session, conn: Connection, hosts: list[dict]) -> None:
         row.firmware_version = rs.get("version") or firmware.get("version")
         state = rs.get("state")
         row.is_online = (state == "connected") if state else None
+        console = session.scalars(
+            select(Device.model).where(Device.host_id == h["id"], Device.is_console.is_(True), Device.model.is_not(None))
+        ).first()
+        row.model = console or hardware_model(h) or row.model
         row.last_seen_at = utcnow()
         row.raw = h
         session.add(row)
@@ -162,6 +166,8 @@ def upsert_devices(session: Session, device_groups: list[dict], site_by_host: di
             row.raw = d
             session.add(row)
             n += 1
+            if row.is_console and row.model and host_id and (host := session.get(Host, host_id)):
+                host.model = row.model
     return n
 
 

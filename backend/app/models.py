@@ -36,6 +36,9 @@ class Host(Base):
     type: Mapped[str | None] = mapped_column(String(100))
     ip_address: Mapped[str | None] = mapped_column(String(100))
     firmware_version: Mapped[str | None] = mapped_column(String(100))
+    # The gateway's model, e.g. "UCG Ultra" or "UDM SE": from the console device when its
+    # inventory has been polled, otherwise from the hardware the console reports.
+    model: Mapped[str | None] = mapped_column(String(100))
     is_online: Mapped[bool | None] = mapped_column(Boolean)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -266,3 +269,95 @@ class AppSetting(Base):
     value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(String(100))
+
+
+# -- the hub's own layer over UniFi data -----------------------------------------------
+# UniFi stays the source of truth: these tables never change a synced or received row. The
+# hub shows the source value with these applied on top, in increasing order of influence:
+# alarm rules (per alarm type) < overlays (names, descriptions, flags per object) < mutes.
+
+
+class Overlay(Base):
+    """Hub-side edits to one site or alarm: a display name, a description and a flag."""
+
+    __tablename__ = "overlays"
+    __table_args__ = (UniqueConstraint("object_type", "object_key", name="uq_overlay_object"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    object_type: Mapped[str] = mapped_column(String(20))  # site | alarm
+    object_key: Mapped[str] = mapped_column(String(420))  # site key or alarm id
+    name: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    flagged: Mapped[bool] = mapped_column(Boolean, default=False)
+    flag_level: Mapped[str] = mapped_column(String(20), default="warning")  # warning | critical
+    flag_note: Mapped[str | None] = mapped_column(Text)
+    flagged_by: Mapped[str | None] = mapped_column(String(200))
+    flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SiteComment(Base):
+    __tablename__ = "site_comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(420), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    author: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Mute(Base):
+    """Hides one issue (by fingerprint) from the Monitor view without touching its data.
+
+    ``until_clear`` lasts while the issue is present and is removed when it clears, so the
+    next occurrence shows again; ``until`` lasts to a date; ``permanent`` until unmuted.
+    """
+
+    __tablename__ = "mutes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(600), unique=True)
+    mode: Mapped[str] = mapped_column(String(20))  # until_clear | until | permanent
+    until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(Text)
+    # What was muted, as it read then, so the list stays readable after the issue is gone.
+    title: Mapped[str | None] = mapped_column(String(300))
+    site_id: Mapped[str | None] = mapped_column(String(420), index=True)
+    created_by: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AlarmRule(Base):
+    """How the hub presents one alarm type: its name, severity, which details show and where
+    to find its site. Matched on the alarm's type key (UniFi event key, else alarm name)."""
+
+    __tablename__ = "alarm_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match_key: Mapped[str] = mapped_column(String(300), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(300))
+    severity: Mapped[str | None] = mapped_column(String(30))
+    description: Mapped[str | None] = mapped_column(Text)
+    # Fields shown with the alarm, in order: standard fields ("device", "site", "message")
+    # or "param:<name>" for a payload parameter. Empty keeps the default set.
+    visible_fields: Mapped[list] = mapped_column(JSON, default=list)
+    # Payload parameter that names the alarm's console or site, for alarms UniFi sends
+    # without a device the hub knows (e.g. "UNIFIhost").
+    site_param: Mapped[str | None] = mapped_column(String(200))
+    device_param: Mapped[str | None] = mapped_column(String(200))
+    updated_by: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GrafanaLink(Base):
+    """A Grafana dashboard pinned to the hub's Dashboards page (besides those tagged "hub")."""
+
+    __tablename__ = "grafana_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uid: Mapped[str] = mapped_column(String(100), unique=True)
+    title: Mapped[str] = mapped_column(String(300))
+    added_by: Mapped[str | None] = mapped_column(String(200))
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

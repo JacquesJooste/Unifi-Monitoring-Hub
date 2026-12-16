@@ -122,6 +122,7 @@ class UnifiClient:
                     "id": h.get("id"),
                     "name": host_display_name(h),
                     "type": h.get("type"),
+                    "model": hardware_model(h),
                     "ipAddress": h.get("ipAddress"),
                     "sites": [
                         {"siteId": s.get("siteId"), "name": site_label(s, names.get(h.get("id")), len(by_host.get(h.get("id"), []))),
@@ -162,3 +163,15 @@ def site_label(site: dict, console_name: str | None, sites_on_console: int) -> s
     if sites_on_console <= 1 or is_default_site(site):
         return console_name
     return f"{console_name} · {site_display_name(site)}"
+
+
+
+def hardware_model(host: dict) -> str | None:
+    """The console's model from the hardware it reports. Sync replaces it with the console
+    device's own, shorter model (e.g. "UCG Ultra") once the console's devices are polled."""
+    rs = host.get("reportedState") or {}
+    hw = rs.get("hardware") if isinstance(rs.get("hardware"), dict) else {}
+    for value in (hw.get("name"), hw.get("shortname"), rs.get("hardwareName"), rs.get("model")):
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:100]
+    return None

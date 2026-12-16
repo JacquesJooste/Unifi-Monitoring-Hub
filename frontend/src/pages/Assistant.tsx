@@ -146,7 +146,7 @@ export default function Assistant() {
         <div className="grid-auto" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", alignItems: "end" }}>
           <label className="field">Agent<select value={agent} onChange={(e) => setAgent(+e.target.value)}>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
           <label className="field">Site<select value={site} onChange={(e) => setSite(e.target.value)}>
-            <option value="">All monitored sites</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name || s.id}{s.monitored ? "" : " (not monitored)"}</option>)}</select></label>
+            <option value="">All monitored sites</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.display_name}{s.monitored ? "" : " (not monitored)"}</option>)}</select></label>
           <label className="field">Window<select value={hours} onChange={(e) => setHours(+e.target.value)}>{WINDOWS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select></label>
           <label className="field">Provider<select value={provider} onChange={(e) => setProvider(e.target.value)}>{PROVIDERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className="field">Model<input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Default" /></label>

@@ -382,3 +382,27 @@ dialog.sheet .sheet-foot { display: flex; justify-content: flex-end; gap: var(--
 .role-add { display: flex; align-items: center; justify-content: center; gap: var(--gap-2); min-height: 120px; border-style: dashed; color: var(--ink-muted); font: inherit; cursor: pointer; background: transparent; }
 .role-add:hover { color: var(--accent); border-color: var(--accent); }
 .role-add svg { width: 18px; height: 18px; }
+
+/* -- the hub's own layer: names, flags, mutes ------------------------------------------- */
+.inline-icon { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; flex: none; }
+.issue-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--gap-1); }
+.issue-side .btn.icon { opacity: 0.55; }
+.issue:hover .issue-side .btn.icon, .issue-side .btn.icon:focus-visible { opacity: 1; }
+.issue.is-muted h4, tr.is-muted td { color: var(--ink-muted); }
+.btn.fold { width: 100%; justify-content: flex-start; border-radius: 0; border-top: 1px solid var(--border); }
+.source-note { font-size: var(--text-xs); color: var(--ink-muted); }
+.source-note span { font-weight: 600; }
+.flag-banner { display: flex; gap: var(--gap-3); align-items: flex-start; padding: var(--gap-3) var(--gap-4);
+  border-radius: var(--radius-md); background: var(--warning-soft); border-left: 4px solid var(--warning); }
+.flag-banner.critical { background: var(--critical-soft); border-left-color: var(--critical); }
+.flag-banner svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.hub-edits { display: flex; flex-direction: column; gap: var(--gap-3); padding-top: var(--gap-3); border-top: 1px solid var(--border); }
+.flag-box { padding: var(--gap-3); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.radio-list { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--gap-2); }
+.radio-list legend { font-size: var(--text-small); font-weight: 600; margin-bottom: var(--gap-2); padding: 0; }
+.radio-list .check { align-items: flex-start; }
+.radio-list .check input[type="radio"], .radio-list .check input[type="checkbox"] { margin-top: 3px; }
+.grafana-frame { width: 100%; height: calc(100vh - 190px); min-height: 480px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.how-to { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--gap-2); }
+.radio-list .check input[type="datetime-local"] { width: auto; height: auto; min-width: 210px; min-height: 32px; }
+.radio-list .check select { min-height: 32px; }

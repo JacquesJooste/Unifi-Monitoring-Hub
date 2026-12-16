@@ -10,12 +10,15 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, runtime
 from .api.admin import router as admin_router
+from .api.grafana import router as grafana_router
+from .api.layer import router as layer_router
 from .api.routes import router
 from .auth import AuthMiddleware, seed_first_admin, seed_roles
 from .config import get_settings
 from .dashboards.templates import seed_templates
 from .db import SessionLocal, init_db
 from .llm.agent import seed_agents
+from .monitoring import reconcile
 from .retention import prune
 from .unifi.sync import sync_all
 
@@ -70,6 +73,9 @@ async def lifespan(app: FastAPI):
         scheduler = BackgroundScheduler(timezone="UTC")
         scheduler.add_job(sync_all, "interval", seconds=s.poll_interval_seconds, args=[SessionLocal],
                           id="unifi-sync", max_instances=1, coalesce=True)
+        # Expire "until it clears" mutes on time even when nobody has the Monitor open.
+        scheduler.add_job(reconcile, "interval", minutes=1, args=[SessionLocal], id="mutes",
+                          max_instances=1, coalesce=True)
         scheduler.add_job(prune, "interval", hours=6, args=[SessionLocal], id="retention",
                           max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
         scheduler.start()
@@ -84,6 +90,8 @@ app = FastAPI(title="UniFi Monitoring Hub", version=__version__, lifespan=lifesp
 app.add_middleware(AuthMiddleware)
 app.include_router(router)
 app.include_router(admin_router)
+app.include_router(layer_router)
+app.include_router(grafana_router)
 
 
 def _web_dir() -> Path | None:

@@ -192,7 +192,7 @@ function QueryEditor({ name, q, cat, onChange, onRemove }: {
       <label className="field">Sites
         <select value={q.site_ids?.[0] || ""} onChange={(e) => set({ site_ids: e.target.value ? [e.target.value] : [] })}>
           <option value="">All sites</option>
-          {sites.filter((s) => s.monitored).map((s) => <option key={s.id} value={s.id}>{s.name || s.id}</option>)}
+          {sites.filter((s) => s.monitored).map((s) => <option key={s.id} value={s.id}>{s.display_name}</option>)}
         </select>
       </label>
       {q.source === "alarms" && (

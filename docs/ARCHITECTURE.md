@@ -71,6 +71,9 @@ the same tables; the reasoning is in [DASHBOARDS.md](DASHBOARDS.md).
 - `isp_metrics`: ISP latency, packet loss, throughput and uptime samples per site.
 - `alarm_events`: every received webhook: received/event time, alarm name, event key, severity, device MAC/name, site/host, message, raw payload, payload hash.
 - `alarm_comments` and `investigation_cases`: local notes on alarms, and case reports built from snapshots of hub evidence.
+- `hosts.model`: the gateway's model (e.g. "UCG Ultra"), from the console device in the inventory, else the hardware the console reports. Sites show it in place of UniFi's site name, which is "Default" on almost every console.
+- The hub layer (`overlays`, `site_comments`, `mutes`, `alarm_rules`): see [The hub layer](#the-hub-layer-over-unifi-data).
+- `grafana_links`: Grafana dashboards pinned to the hub's Dashboards page.
 - `dashboards`: native dashboards (widgets with grid position, queries and options); templates carry a `template_key`.
 - `agents` and `agent_runs`: agent definitions (provider, model, system prompt, tools) and every run with its output and tool calls.
 
@@ -105,3 +108,46 @@ the same tables; the reasoning is in [DASHBOARDS.md](DASHBOARDS.md).
 - **Site keys**: UniFi site IDs are only unique per console (several consoles in the live account share one), so the hub keys sites as `<siteId>@<hostId>`. Webhook `?site=` accepts either form.
 - **Network API (v11.1.61)**: the detailed layer (clients, device statistics, WANs, networks, Wi-Fi, firewall) is reached through the cloud connector at `/v1/connector/consoles/{hostId}/proxy/network/integration/v1/...` or directly on the console. Its site IDs are not the same as Site Manager site IDs, so the next step maps them per console.
 - Sign-in is a single shared operator account (HTTP Basic). Run the hub on a trusted network or behind an HTTPS reverse proxy.
+
+## The hub layer over UniFi data
+
+UniFi is the source of truth: the hub never edits a synced row or a received alarm. Operators
+work on a separate layer (`backend/app/hublayer.py`) that the hub applies on top when it shows
+data, in increasing order of influence:
+
+| Level | What | Scope | Who |
+|---|---|---|---|
+| 1 | **Comments** | a site or an alarm | everyone |
+| 2 | **Alarm rules**: display name, severity, description, which details show, which payload field names the console/site or device | an alarm type, past and future | Configuration |
+| 3 | **Overlays**: a name and description in the hub | a site or an alarm | Configuration |
+| 3 | **Flags**: "needs attention" (warning or critical) with a note; shows under Needs attention whatever UniFi reports | a site or an alarm | everyone |
+| 4 | **Mutes**: hide an issue from Monitor and from site health | one issue, an alarm type at every site, or everything at a site | Configuration |
+
+Mutes have three durations: **until it clears** (a state issue such as packet loss clears when it
+is no longer present; an alarm clears after an hour without a new event, and its next event shows
+again), **until a date**, and **permanently** (ignore every future occurrence). A scheduled job
+re-evaluates them every minute. Muted issues stay listed under Monitor → Muted, the alarm log
+keeps every alarm (marked muted), and every view keeps UniFi's own name and severity beside the
+hub's. Every Monitor issue carries a `fingerprint` (`kind|site|detail`) that mutes refer to;
+mutes may use `*` (`alarm|*|<type>`, `*|<site>|*`).
+
+### Where an alarm happened
+
+`webhooks.resolve_location` fills in an alarm's site, console and device from, in order: a
+`?site=` / payload site value that names exactly one hub site (UniFi's `default` names many, so
+it is only used together with a console); any MAC in the payload that the device inventory knows
+(the alarm's device, then any `*Mac` parameter); the console named in the payload (`UNIFIhost` in
+UniFi Network's webhooks, or the field an alarm rule names); and a console with a single site.
+UniFi Network alarms such as *Device IP Address Conflict* carry client MACs the inventory doesn't
+know and no site, so the console name is what places them. **Alarms → Alarm types → Look for their
+sites again** re-runs this for alarms that still have none (only empty columns are filled).
+
+## Grafana and the hub
+
+Grafana keeps its dashboards in its own database. The hub lists them through Grafana's API
+(`GRAFANA_API_URL`, `http://grafana:3000` in docker compose; a service account token set under
+Administration → Settings, or Grafana's admin password from `.env`) and shows a dashboard on its
+Dashboards page when it is **tagged `hub` in Grafana** or **chosen in the hub** (Dashboards →
+Choose Grafana dashboards). Opening one embeds Grafana's own page. **Start in Grafana** creates a
+dashboard that is already tagged, uses the hub's data source and has the hub's site picker
+(`site` variable: the hub's site name and gateway model), then opens it in Grafana to build on.

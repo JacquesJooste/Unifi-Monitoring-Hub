@@ -7,6 +7,14 @@ ALARM_SITE = (
     "(a.site_id = '$site' OR a.device_mac IN (SELECT mac FROM devices WHERE site_id = '$site')"
     " OR a.host_id = (SELECT host_id FROM sites WHERE id = '$site'))"
 )
+# Same picker as hub-made Grafana dashboards (backend/app/grafana.py): the hub's site name,
+# including renames made in the hub, and the gateway model.
+SITE_VARIABLE_SQL = (
+    "SELECT s.id AS __value, coalesce(o.name, s.name, s.id) || coalesce(' · ' || h.model, '') AS __text "
+    "FROM sites s LEFT JOIN hosts h ON h.id = s.host_id "
+    "LEFT JOIN overlays o ON o.object_type = 'site' AND o.object_key = s.id "
+    "WHERE s.monitored ORDER BY 2"
+)
 LATEST = "SELECT {cols} FROM site_snapshots WHERE site_id = '$site' ORDER BY ts DESC LIMIT 1"
 
 panels = []
@@ -86,19 +94,18 @@ panel("table", "Devices", 0, 37, 24, 9,
 dashboard = {
     "uid": "unifi-site-overview",
     "title": "UniFi Site Overview",
-    "tags": ["unifi", "template"],
+    "tags": ["unifi", "template", "hub"],
     "timezone": "browser",
     "schemaVersion": 39,
     "refresh": "1m",
     "time": {"from": "now-24h", "to": "now"},
     "templating": {"list": [{
         "name": "site", "label": "Site", "type": "query", "datasource": DS,
-        "query": "SELECT id AS __value, coalesce(name, id) AS __text FROM sites WHERE monitored ORDER BY name",
-        "definition": "SELECT id AS __value, coalesce(name, id) AS __text FROM sites WHERE monitored ORDER BY name",
+        "query": SITE_VARIABLE_SQL, "definition": SITE_VARIABLE_SQL,
         "refresh": 1, "includeAll": False, "multi": False,
     }]},
     "panels": panels,
 }
 out = Path(__file__).resolve().parent.parent / "grafana" / "dashboards" / "unifi-site-overview.json"
-out.write_text(json.dumps(dashboard, indent=2) + "\n")
+out.write_text(json.dumps(dashboard, indent=2) + "\n", encoding="utf-8")
 print("wrote", out)

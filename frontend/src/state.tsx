@@ -12,6 +12,8 @@ interface HubState {
   seenAlarms: () => void;
   refresh: () => Promise<void>;
   refreshConfig: () => Promise<void>;
+  /** Reload the alarm list, e.g. after a rename, rule or mute changes how alarms show. */
+  reloadAlarms: () => Promise<void>;
   siteName: (id: string | null | undefined) => string;
 }
 
@@ -29,6 +31,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const refreshConfig = useCallback(async () => {
     setConfig(await get<Config>("/api/config"));
+  }, []);
+
+  const reloadAlarms = useCallback(async () => {
+    const rows = await get<Alarm[]>("/api/alarms?limit=200");
+    // Keep alarms that arrived over the live feed since; replace the rest with the fresh view.
+    setAlarms((prev) => [...prev.filter((a) => a.id > (rows[0]?.id || 0)), ...rows].slice(0, 500));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -60,12 +68,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [refresh, refreshConfig]);
 
   const siteName = useCallback(
-    (id: string | null | undefined) => (id ? sites.find((s) => s.id === id)?.name || id : "–"),
+    (id: string | null | undefined) => (id ? sites.find((s) => s.id === id)?.display_name || id : "–"),
     [sites],
   );
 
   return (
-    <Ctx.Provider value={{ config, sites, priority, alarms, live, newAlarms, seenAlarms: () => setNew(0), refresh, refreshConfig, siteName }}>
+    <Ctx.Provider value={{ config, sites, priority, alarms, live, newAlarms, seenAlarms: () => setNew(0), refresh, refreshConfig, reloadAlarms, siteName }}>
       {children}
     </Ctx.Provider>
   );

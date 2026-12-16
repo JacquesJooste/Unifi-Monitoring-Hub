@@ -23,7 +23,7 @@ export interface AlarmEvidence {
 }
 
 export interface SiteEvidence {
-  site: { name: string; unifi_name: string | null; console: string | null; timezone: string | null };
+  site: { name: string; unifi_name: string | null; console: string | null; timezone: string | null; gateway_model?: string | null; notes?: string | null };
   captured_at: string;
   level: string | null;
   latest: SiteLatest | null;
@@ -124,7 +124,8 @@ function SiteView({ d }: { d: SiteEvidence }) {
       ) : <p className="r-muted">No health data had been polled for this site yet.</p>}
       <Facts rows={[
         ["Console", d.site.console],
-        ["UniFi site", d.site.unifi_name && d.site.unifi_name !== d.site.name && d.site.unifi_name.toLowerCase() !== "default" ? d.site.unifi_name : null],
+        ["Gateway", d.site.gateway_model],
+        ["Notes", d.site.notes],
         ["Internet provider", l?.isp_name],
         ["Timezone", d.site.timezone],
       ]} />

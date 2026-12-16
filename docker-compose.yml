@@ -41,6 +41,9 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-hub}
       POSTGRES_DB: ${POSTGRES_DB:-hub}
+      # The hub lists Grafana's dashboards through its API (with GRAFANA_ADMIN_PASSWORD from .env,
+      # or a service account token set under Administration → Settings).
+      GRAFANA_API_URL: ${GRAFANA_API_URL:-http://grafana:3000}
     ports:
       - "${HUB_PORT:-8000}:8000"
     depends_on:

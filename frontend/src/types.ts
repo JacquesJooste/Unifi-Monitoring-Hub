@@ -19,15 +19,63 @@ export interface Issue {
   since: string | null;
   count: number | null;
   target: string | null;
+  /** Identity of the issue, used by mutes (kind|site|detail). */
+  fingerprint: string;
+  /** Alarm issues: the alarm type, for muting it at every site. */
+  type_key?: string;
+  /** Present on muted issues. */
+  mute?: Mute;
+}
+
+/** Hub-side edits to a site or alarm. UniFi's own values are never changed. */
+export interface Overlay {
+  name: string | null;
+  description: string | null;
+  flagged: boolean;
+  flag_level: "warning" | "critical";
+  flag_note: string | null;
+  flagged_by: string | null;
+  flagged_at: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export type MuteMode = "until_clear" | "until" | "permanent";
+
+export interface Mute {
+  id: number;
+  fingerprint: string;
+  mode: MuteMode;
+  until: string | null;
+  reason: string | null;
+  title: string | null;
+  site_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  last_active_at: string | null;
+}
+
+export interface AlarmRule {
+  id: number;
+  match_key: string;
+  display_name: string | null;
+  severity: string | null;
+  description: string | null;
+  visible_fields: string[];
+  site_param: string | null;
+  device_param: string | null;
+  updated_by: string | null;
+  updated_at: string;
 }
 
 export interface Priority {
   generated_at: string;
   overall: "critical" | "warning" | "ok";
-  counts: { critical: number; warning: number; info: number };
+  counts: { critical: number; warning: number; info: number; muted: number };
   sites: { total: number; critical: number; warning: number; ok: number };
   site_levels: Record<string, "critical" | "warning" | "ok">;
   issues: Issue[];
+  muted: Issue[];
 }
 
 export interface SiteLatest {
@@ -47,8 +95,15 @@ export interface Site {
   unifi_site_id: string;
   host_id: string | null;
   host_name: string | null;
+  /** The gateway's model, e.g. "UCG Ultra". */
+  gateway_model: string | null;
   connection_id: number;
+  /** The name from UniFi (the console's name). */
   name: string | null;
+  /** What the hub shows: a name given in the hub, else ``name``. */
+  display_name: string;
+  overlay: Overlay | null;
+  comment_count: number;
   description: string | null;
   timezone: string | null;
   monitored: boolean;
@@ -70,6 +125,21 @@ export interface Alarm {
   message: string | null;
   link: string | null;
   raw?: Record<string, unknown>;
+  /** Payload fields this alarm carries (detail view only). */
+  params?: string[];
+  type_key: string;
+  /** Name and severity after alarm rules and any rename; alarm_name/severity are UniFi's. */
+  display_name: string;
+  display_severity: string;
+  site_name: string | null;
+  gateway_model: string | null;
+  type_description: string | null;
+  rule_id: number | null;
+  details: { key: string; label: string; value: string }[];
+  overlay: Overlay | null;
+  fingerprint: string;
+  muted: Mute | null;
+  comment_count: number;
 }
 
 export interface CaseBlock {
